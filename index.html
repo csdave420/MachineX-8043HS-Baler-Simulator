@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><title>8043HS baler simulator</title>
+<meta name="claude:search" content="An interactive operator training simulator for a horizontal auto-tie baler. You work a weathered blue control panel with a touchscreen, a grid of twenty switches and lights, a key switch and an E-stop, while a side-view machine presses, measures and ties bales. Includes guided lessons, lockout practice, fault drills and a PLC input/output view. Also known as a baler trainer or HMI simulator.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow+Condensed:wght@600&family=Share+Tech+Mono&family=VT323&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#5b564d,#211f1c);--deep:light-dark(#423e38,#302d29);--line:light-dark(#8d8678,#5d574d);--ink:#fff;--soft:#ece8de;--y:#ffd21f;--wall:light-dark(#eceae5,#23272b);--wink:light-dark(#17181a,#f1f0ec);--red:#d92a1c;--top:300px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='72'%3E%3Cpath d='M0 1h144M0 37h144M1 1v36M73 37v36' stroke='%23000' stroke-opacity='.17' stroke-width='2'/%3E%3Cpath d='M0 3h144M0 39h144' stroke='%23fff' stroke-opacity='.05' stroke-width='2'/%3E%3C/svg%3E");color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+button{font:600 15px/1.2 Barlow,system-ui,sans-serif;color:inherit;cursor:pointer;border:0;border-radius:4px;min-height:44px;padding:8px 14px;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+h1,h2,h3,p{margin:0}h2{font-size:24px;line-height:1.1;font-weight:700}h3{font-size:17px;line-height:1.25}
+.act{background:var(--deep);border:1px solid var(--line)}.act.on{background:var(--y);color:#17181a;border-color:var(--y)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{background:var(--wall);color:var(--wink);display:flex;gap:8px 16px;align-items:center;justify-content:space-between;padding:8px max(16px,2vw) 6px}
+h1{font-size:clamp(19px,2.6vw,30px);line-height:1.05;font-weight:700}
+header div{flex:none;display:flex;gap:6px;align-items:center}
+header button{background:transparent;border:1px solid color-mix(in srgb,var(--wink) 35%,transparent);padding:6px 10px;white-space:nowrap}
+header button[aria-pressed=true]{background:var(--wink);color:var(--wall)}
+#stage{position:sticky;top:0;z-index:5;background:var(--wall)}
+#cv{display:block;width:100%;height:clamp(184px,34vh,390px)}
+#guide{background:#17181a;color:#fff;display:flex;gap:12px;align-items:center;padding:6px max(16px,2vw);min-height:58px}
+#gt{flex:1;font-size:16px;line-height:1.3}#gt b{color:var(--y);font-weight:600}
+#guide.note #gt{color:var(--y)}#guide.bad{background:#a91c10}
+#guide button{background:#33363a;flex:none}
+@media(max-width:600px){header{column-gap:8px}header div{gap:4px}header button{padding:6px 7px}#cv{height:clamp(240px,34vh,390px)}#guide{min-height:74px;gap:8px}#gt{font-size:15px}#guide button{padding:8px 11px}}
+nav{display:grid;grid-template-columns:repeat(4,1fr);background:var(--deep)}
+nav button{background:none;border-radius:0;padding:8px 4px;border-bottom:4px solid transparent}
+nav button[aria-selected=true]{border-color:var(--y)}
+main{max-width:1240px;margin:auto;padding:14px 16px 48px}@media(max-width:600px){main{padding-inline:8px}#walk,#lessons{padding:4px 8px}}
+.col>section{display:none}.col>section.show{display:block}
+@media(min-width:1100px){nav{display:none}main{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:32px;align-items:start}.col{display:grid;gap:36px}.col>section{display:block}}
+</style>
+<header><h1>8043HS baler simulator</h1><div role="group" aria-label="Speed, labels and sound"><button id="spd">Speed 1×</button><button id="lab" aria-pressed="true">Labels</button><button id="snd" aria-pressed="false">Sound</button></div></header>
+<div id="stage"><canvas id="cv" role="img" aria-label="Side view of the baler and end view of the tier, with every limit switch and infrared eye labelled. The same list is under Around the machine."></canvas>
+<div id="guide" aria-live="polite"><p id="gt">Loading the baler…</p><button id="show" hidden>Show</button><button id="gb">Lessons</button></div>
+<nav role="tablist" aria-label="Panels"><button role="tab" id="t-screen" data-tab="screen">Screen</button><button role="tab" id="t-console" data-tab="console">Switches</button><button role="tab" id="t-walk" data-tab="walk">Machine</button><button role="tab" id="t-lessons" data-tab="lessons">Lessons</button></nav></div>
+<main><div class="col">
+<style>
+#walk h3,#lessons h3{margin:20px 0 9px}
+.mast{display:flex;align-items:flex-end;justify-content:center;gap:14px;padding-right:0}
+.mast div{width:48px;background:#1d1e20;padding:7px 0 0;border-radius:9px 9px 0 0;flex:none}
+.mast i{display:block;height:25px;margin-bottom:4px;background:repeating-linear-gradient(90deg,#0003 0 2px,#fff2 2px 5px),var(--o);transition:background .1s}
+.mast i.lit{background:repeating-linear-gradient(90deg,#0001 0 2px,#fff5 2px 5px),var(--c);box-shadow:0 0 22px 4px var(--c)}
+.mast ul{list-style:none;margin:0;padding:0 0 4px}.mast li{height:29px;font-size:14px;line-height:25px;color:var(--soft)}.mast li.lit{color:#fff;font-weight:700}
+.dw{container-type:inline-size}
+.door{position:relative;border-radius:4px;padding:20px 8px 22px;display:grid;gap:20px 8px;grid-template:"scr scr scr" "sw sw sw" "w d e"/minmax(0,1fr) minmax(0,1fr) 104px;align-items:center;
+background:#27448c;
+box-shadow:0 10px 26px #0007}
+.stk{background:#ece6d3;color:#17181a;border:2px solid #17181a;font:600 13px/1.22 Barlow,sans-serif;align-self:start}.stk b{display:block;background:var(--h);color:var(--t);text-align:center;font-weight:700;font-size:15px;padding:3px 0;border-bottom:2px solid #17181a}.stk p{padding:5px 6px 7px}
+#sw1{grid-area:w;--h:#ee9a2e;--t:#17181a}#sw2{grid-area:d;--h:#d8262b;--t:#fff}
+#console{display:contents}
+.pn{grid-area:sw;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:18px 3px;scroll-margin-top:calc(var(--top) + 12px)}
+.sw,.pb{position:relative;display:grid;justify-items:center;align-content:start;background:none;padding:0;border-radius:3px;min-height:104px;width:100%;scroll-margin:calc(var(--top) + 14px) 0 18px}
+.pl{width:100%;max-width:70px;height:58px;background:linear-gradient(#1d1e20,#131416);border:1px solid #77797c;border-radius:2px;color:#eceae2;font:600 13px/1.1 'Barlow Condensed','Arial Narrow',sans-serif;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-content:start;gap:4px 0;padding:4px 3px}
+.pl b{grid-column:1/-1;text-align:center;font-weight:600}.pl em{font-style:normal;color:#bdbdb6;white-space:nowrap;text-align:left}.pl em+em{text-align:right}.pl em.on{color:var(--y)}
+.sw>i,.pb>i{width:50px;height:50px;margin-top:-13px;border-radius:50%;position:relative;background:radial-gradient(circle,#17181a 0 58%,#0000 59%),conic-gradient(from 210deg,#f4f4f2,#75777a,#dcdcda,#55575a,#f4f4f2,#8b8d90,#f4f4f2);box-shadow:0 3px 5px #0008}
+.sw>i::after{content:'';position:absolute;left:50%;top:0;width:15px;height:56px;margin-left:-7.5px;border-radius:5px 5px 4px 4px;background:linear-gradient(90deg,#0000 0 60%,#0006),linear-gradient(#f1eddf 0 15px,#2a2b2e 15px);box-shadow:0 2px 4px #000a;transform-origin:50% 25px;transform:rotate(var(--r,0deg));transition:transform .12s}
+.sw.lit>i{background:radial-gradient(circle,#f0e22c 0 56%,#0000 60%),conic-gradient(from 210deg,#f4f4f2,#75777a,#dcdcda,#55575a,#f4f4f2,#8b8d90,#f4f4f2);box-shadow:0 0 16px #f3e52e}.sw.lit>i::after{background:linear-gradient(#fffde0,#d8c71a)}
+#c-key>i{background:radial-gradient(circle,#c9cac8 0 40%,#5d5f62 42% 58%,#0000 59%),conic-gradient(from 210deg,#f4f4f2,#75777a,#dcdcda,#55575a,#f4f4f2,#8b8d90,#f4f4f2)}#c-key>i::after{width:9px;margin-left:-4.5px;height:62px;top:8px;transform-origin:50% 17px;background:linear-gradient(90deg,#fff,#96989a);border-radius:2px 2px 6px 6px}#c-key.out>i::after{height:16px;top:17px;width:4px;margin-left:-2px;transform-origin:50% 8px;background:#17181a;box-shadow:none}
+.sw button{position:absolute;top:0;bottom:0;width:50%;min-height:0;padding:0;background:none;border-radius:3px}.sw button:first-of-type{left:0}.sw button:last-of-type{right:0}
+.hold,.pb,.es{touch-action:none}
+.pb>i::after{content:'';position:absolute;inset:7px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#fff3,#0000 45%),var(--o);box-shadow:inset 0 -3px 5px #0007}
+.pb.lit>i::after{background:radial-gradient(circle,#fff 0,var(--c) 62%);box-shadow:0 0 16px var(--c)}.pb.down>i::after,button.pb:active>i::after{inset:9px;filter:brightness(.8)}
+.es{grid-area:e;justify-self:center;width:104px;height:104px;min-height:0;padding:0;background:none;border-radius:50%;scroll-margin:calc(var(--top) + 14px) 0 18px}.es svg{display:block;width:100%;filter:drop-shadow(0 4px 4px #0007)}.es .cap{transform-origin:52px 52px;transition:transform .08s}.es.in .cap{transform:scale(.86)}
+@container (min-width:600px){.door{grid-template:"w scr d" auto ". sw e" auto/98px minmax(0,1fr) 98px;gap:26px 10px;padding:30px 18px 40px}#sw1{margin-top:36px}.es{align-self:end;width:98px;height:98px}
+}
+.hot{outline:4px solid var(--y)!important;outline-offset:3px;animation:hot 1s infinite alternate}@keyframes hot{to{outline-offset:6px}}
+.tip{color:var(--soft);font-size:15px;margin-top:10px;max-width:68ch}
+.check{display:flex;gap:10px;align-items:center;margin-top:14px;font-weight:600;cursor:pointer;min-height:44px}.check input{width:24px;height:24px;accent-color:var(--y);flex:none}
+.aid{padding:0 8px}
+#screen{grid-area:scr;background:linear-gradient(#3c3d40,#2a2b2d 9%,#252628 90%,#38393b);padding:20px 12px 22px;border-radius:5px;box-shadow:inset 0 0 0 1px #5b5c5f,0 4px 8px #0006}
+#hmi{background:#05070a;color:#fff;border:3px solid #0c0d0e;font:17px/1.2 VT323,'Share Tech Mono',monospace;padding:9px 7px;position:relative;height:466px;display:flex;flex-direction:column;gap:8px;scroll-margin-top:calc(var(--top) + 12px)}
+#hmi h2{font:400 23px/1 'Share Tech Mono',monospace;color:#7dea5b;text-align:center}
+#hmi button{font:17px/1 VT323,'Share Tech Mono',monospace;border-radius:0;color:#fff;background:#1d37b8;padding:4px 2px;scroll-margin:calc(var(--top) + 12px) 0 18px}
+#hmi .tl{background:#0a8c94}
+#hmi .tri{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 4px;text-align:center}
+#hmi .tri span,#hmi .cy{color:#62dcd8;display:block;font-size:17px;line-height:1}
+#hmi .tri b,#hmi .tri button{font:400 25px/1.25 'Share Tech Mono',monospace;color:#7dea5b;display:block;width:100%;background:none;min-height:0;padding:3px 0 0}#hmi .tri b.sm{font-size:19px;color:#fff;padding-top:7px}
+#hmi .tri>div:has([data-ed]){cursor:pointer}
+#hmi small{display:block;font-size:14px;white-space:nowrap;color:#0b2b08;background:#7dea5b;line-height:1.15;margin:3px auto 0;border-radius:2px}
+.mb{border:1px solid #2a9a9a;flex:1;min-height:0;display:grid;grid-template:auto 1fr/minmax(0,1fr) 46px}.mh{grid-column:1/-1;display:flex;justify-content:space-between;border-bottom:1px solid #2a9a9a;padding:3px 6px;color:#62dcd8;white-space:nowrap}.mh time{color:#fff}
+#ms{overflow:auto;padding:5px 7px}#ms p.al{color:#ff7a6c}.ar{display:grid;align-content:space-between;padding:4px 3px}#hmi .ar button{background:#0a8c94;font-size:20px;min-height:40px}
+.nv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:auto}
+.io{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}.io p{display:flex;gap:8px;padding:2px 0}.io p span{color:#969ba0;flex:0 0 7ch}.io p.g{color:#7dea5b}
+.ls{border:1px solid #888;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+#hmi .ls button{display:flex;justify-content:space-between;gap:10px;width:100%;background:none;text-align:left;min-height:36px;padding:4px 8px}
+#hmi .ls button.sel{background:#1d37b8}
+#kp{position:absolute;inset:0;background:#000c;display:grid;place-items:center;z-index:2}#kp[hidden]{display:none}
+#kp>div{background:#c9c9c6;color:#111;padding:10px;width:min(270px,96%);display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#kp p{grid-column:1/-1}#kp output{grid-column:1/-1;background:#fff;padding:5px 8px;font-size:24px;text-align:right;min-height:40px}
+#hmi #kp button{background:#8f8f8c;color:#000;font-size:22px}#hmi #kp .w{grid-column:span 2;background:#1d37b8;color:#fff}
+.dead{color:#777;margin:auto;text-align:center}
+</style>
+<section id="panel" class="show" role="tabpanel" aria-label="Control panel">
+<div class="mast" aria-label="Stack light"><div><i id="l0" style="--c:#fff;--o:#8f8d86"></i><i id="l1" style="--c:#25d85a;--o:#1f5a38"></i><i id="l2" style="--c:#ff9a2e;--o:#8a4a26"></i><i id="l3" style="--c:#4f86ff;--o:#1b2659"></i></div><ul><li id="m0">Clear: control power on</li><li id="m1">Green: ready in Auto</li><li id="m2">Amber: starting, or a fault</li><li id="m3">Blue: tie cycle</li></ul></div>
+<div class="dw"><div class="door">
+<aside class="stk" id="sw1"><b>Warning</b><p>Trained, authorized operators 18 or older only.</p></aside>
+<div id="screen"><div id="hmi"><div id="pg" style="display:contents"></div><div id="kp" hidden></div></div></div>
+<aside class="stk" id="sw2"><b>Danger</b><p>High voltage inside. Lock out main power first.</p></aside>
+<div id="console"></div>
+</div></div>
+<div class="aid"><label class="check" for="latch"><input type="checkbox" id="latch"> Tap to hold: spring switches stay put until tapped again</label>
+<p class="tip">Tap the left or right side of a switch to turn it. Plunger, tie, needles and twisters spring back, so press and hold them. Keyboard: A advance, R retract, T tie, I and O needles, F and V twisters.</p>
+<p class="tip">Supervisor password in this simulator: <b>100</b>. On the real baler it comes from the startup technician.</p></div></section>
+</div><div class="col">
+<style>
+#lessons ol,#lessons ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.les{width:100%;display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:center;text-align:left;padding:11px 14px;background:var(--deep);border:1px solid var(--line)}
+.les span{font-weight:400;font-size:15px;color:var(--soft)}.les em{font-style:normal;grid-row:1/3;grid-column:2;color:var(--y)}.les.cur{border-color:var(--y);box-shadow:inset 0 0 0 2px var(--y)}
+.big{background:var(--y);color:#17181a;width:100%;font-size:17px;min-height:54px}
+details{margin-top:10px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}summary::before{content:'+';width:1.2em;font-size:20px;color:var(--y)}details[open] summary::before{content:'–'}
+#why{background:#17181a;padding:12px 14px;border-radius:4px;margin-top:10px}#why:empty{display:none}
+.note{font-size:15px;color:var(--soft);display:grid;gap:8px;max-width:70ch}
+</style>
+<section id="lessons" role="tabpanel" aria-label="Lessons and fault drills"></section>
+<style>
+.lot{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.lot button{background:var(--deep);border:1px solid var(--line);text-align:left;padding:10px 12px;display:grid;gap:2px;min-height:66px;align-content:center;scroll-margin-top:calc(var(--top) + 12px)}
+.lot span{font-weight:400;font-size:15px;color:var(--soft)}.lot .warn{background:#a91c10;border-color:#ff9a8f}.lot .safe{background:#17181a;border-color:var(--y)}.lot .warn span,.lot .safe span{color:#fff}
+.fld{display:grid;gap:6px;margin-top:12px;font-weight:600}.fld select{font:16px Barlow,sans-serif;min-height:44px;padding:6px 10px;border-radius:4px;border:1px solid var(--line);background:var(--deep);color:#fff}.fld input{width:100%;min-height:32px;accent-color:var(--y)}
+.sen{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px}
+.sen button{display:grid;grid-template-columns:58px minmax(0,1fr) auto;gap:10px;align-items:center;text-align:left;background:var(--deep);border:1px solid var(--line);padding:6px 10px 6px 7px}
+.sen b{background:#17181a;text-align:center;border-radius:3px;padding:4px 0;font-size:15px}.sen span{font-weight:500}.sen small{display:block;font-weight:400;font-size:14px;color:var(--soft)}.sen em{font-style:normal;font-size:14px}
+.sen .on b{background:#1b7d34}.sen .bad b{background:#c3261a}
+</style>
+<section id="walk" role="tabpanel" aria-label="Around the machine"></section>
+</div></main>
+<script>
+{
+/* ===== ENGINE: the baler's PLC logic and physics. No drawing here. ===== */
+/* Lengths are inches of plunger travel. LS2 = 0, LS1 = 92, LS4 = 95 (95 in stroke cylinder, D-04954). */
+const LS1=92,LS4=95,BOX=43,OPEN=73,EYE={1:47,2:64};
+const PAR=[ // key, label, factory value, min, max, kind
+['mpa','Conveyor during MPA',1,0,1,'onoff'],['mpr','Conveyor during MPR',1,0,1,'onoff'],['ctie','Conveyor during tie',1,0,1,'onoff'],
+['eye','Cycle eye',0,0,5,'int'],['ctime','Cycle time (sec)',3,0,30],['from','Cycle from',0,0,1,'BACK|FRONT'],['to','Cycle to',0,0,1,'LS1|LS4'],
+['dust','Dust control strokes',0,0,10,'int'],['exp','Expansion time',0,0,20],['fcount','False cycle count',20,1,50,'int'],
+['hle','High level eye',2,1,3,'int'],['hlr','High level reset time',1,0,30],['hlt','High level trip time',3,0,30],
+['im','Intermittent motors',0,0,1,'onoff'],['slp','Intermittent sleep time',1,.5,30],
+['pad','Pad calculator',0,0,1,'onoff'],['pad1','Pad calc 1 time',2,0,4],['pad2','Pad calc 2 time',1,0,4],['part','Partial retract time',0,0,4],
+['tie','Tie length',50,24,96],['dump','Tension dump (PSI)',2700,1000,3000,'int'],['rec','Tension recovery time',2,0,10],
+['tf','Twists forward',8,1,12,'int'],['tr','Twists reverse',3,1,8,'int'],['wm1','Water mist pre-delay',1,0,30],['wm2','Water mist on time',1,0,30]];
+const defs=()=>Object.fromEntries(PAR.map(p=>[p[0],p[2]]));
+const MAT={mixed:{n:'Mixed paper',k:8.5,lb:21},occ:{n:'Cardboard',k:7,lb:20},news:{n:'Newspaper',k:10.5,lb:24}};
+const FAULTS={ // what goes wrong, what cures it, where the manual covers it
+door:{n:'Hopper door left open',fix:'door',pg:'p. 11, 62',why:'LS6 is in the safety circuit, so the whole baler drops out until the door is shut.'},
+tier:{n:'Tier swung off its switch',fix:'tier',pg:'p. 104, 108',why:'LS5 feeds the second safety relay. The motors stay on but every valve output goes dead, so the plunger cannot move.'},
+guard:{n:'Offside tier guard open',fix:'guard',pg:'p. 45, 100',why:'LS8 is in series with LS5. Motors run, valves are dead.'},
+estop:{n:'E-stop pressed at the offside',fix:'estop',pg:'p. 11',why:'Any E-stop opens the main safety circuit. Find the one that is pushed in and pull it out.'},
+ls1:{n:'LS1 stuck on',fix:'ls1',pg:'p. 62',why:'LS1 and LS2 can never both be on, so the PLC calls it a limit switch failure.'},
+ls4:{n:'LS4 not making',fix:'ls4',pg:'p. 108',why:'Without LS4 the tier never gets pressure and the tie cycle times out.'},
+ls23:{n:'LS23 out of adjustment',fix:'ls23',pg:'p. 108, 113',why:'LS23 counts the twists. No count means the twisters run until the tie cycle times out.'},
+slots:{n:'Needle slots blocked',fix:'slots',pg:'p. 109',why:'The needles stall in the plunger tunnels and never reach LS21.'},
+jam:{n:'Slug of dense material',fix:'jamclr',pg:'p. 62, 66',why:'The plunger stalls. Anti-stall backs off, dumps tension and tries five times, then runs the jam buster. This one can clear itself.'},
+hard:{n:'Chamber jammed solid',fix:'jamclr',pg:'p. 66',why:'Three rounds of five tries fail, so the baler signals a failure and stops.'},
+bridge:{n:'Material bridged over the eye',fix:'bridge',pg:'p. 58',why:'The eye stays blocked but nothing falls. The plunger cycles on empty until the false cycle count runs out.'},
+hot:{n:'Heat exchangers packed with dust',fix:'cool',pg:'p. 13, 71, 72',why:'Oil should stay under 140 °F. Blow the coils out daily at no more than 40 PSI.'},
+oil:{n:'Hydraulic oil low',fix:'oil',pg:'p. 62, 71',why:'Oil belongs in the upper half of the sight glass. Find the leak, then top up.'}};
+const REPAIRS=[['bridge','Free bridged material with a pole'],['jamclr','Clear the bale chamber jam'],['slots','Clear the needle slots'],['ls1','Replace LS1'],['ls4','Adjust LS4'],['ls23','Adjust LS23'],['cool','Blow out the heat exchangers'],['oil','Fix the leak and top up the oil']];
+
+function fresh(o={}){
+  const g=defs(),S={v:5,t:0,disc:1,lock:0,tag:0,key:'on',started:0,warn:0,
+  auto:0,ten:1,fan:0,hl:1,m1:0,m2:0,hold:{},conv:0,cr:0,
+  door:0,guard:0,tier:0,es:{console:0,tier:0,off:0},f:{},fault:null,fw:0,
+  x:0,dir:0,psi:0,tp:2000,grip:1,recT:0,stall:0,stallT:0,temp:88,oilv:78,
+  box:0,top:0,pend:0,feed:3,mat:'mixed',lost:0,
+  col0:95,pads:[],trav:0,done:[],bales:0,life:1284,byG:[0,0,0,0,0],lastW:0,strokes:0,avg:8,
+  seq:'idle',rT:0,partial:0,padRet:0,cyc:0,tieReq:0,eyeT:0,fc:0,dustN:0,att:0,rounds:0,sT:0,jb:0,jbd:0,
+  T:0,tT:0,tp2:0,n:0,tw:0,cut:0,cnt:0,rot:0,picked:0,knots:0,
+  hlT:0,hlOn:0,hlR:0,mist:0,fanOn:0,m1on:0,m2on:0,idle:0,slpOn:0,
+  hrs:{m1:4120.4,m2:4078.9,hx:3302.5,cp:4466.1},idleSec:0,runSec:0,stamps:[],
+  plc:g,setup:0,scr:[0,1,2,3,4].map(()=>({...g})),sav:[0,1,2,3,4].map(()=>({...g})),sup:0,
+  alarms:[],note:'',noteT:0,belt:0,wheel:0,reset:0,seen:{},opened:{},tried:{},hornT:0,drill:null};
+  let p=0;for(const len of [50,52,51,50,53]){let L=len,b=[];while(L>0){const t=Math.min(L,6.5+((p*37)%30)/10);b.push([+t.toFixed(1),p%5]);p++;L-=t}S.done.push({len,w:Math.round(len*20.8),pads:b,k:1})}
+  return Object.assign(S,o);
+}
+let S=fresh();
+const fr=()=>Math.max(0,Math.min(1,(OPEN-S.x)/OPEN));
+const lvl=()=>S.f.bridge?EYE[1]+10:(S.x<70&&S.top<.5?S.box/Math.max(.15,fr()):BOX+S.top);
+const skew=()=>Math.min(8,(S.x<OPEN?S.box+S.top:S.top)*.25); // material heaps toward the front
+const eyes=()=>{const l=lvl();return{a1:l+skew()>EYE[1],b1:l-skew()>EYE[1],a2:!S.f.bridge&&l>EYE[2]}};
+const LS=()=>({1:S.x>=LS1-.05||!!S.f.ls1,2:S.x<=.4,4:S.x>=LS4-.05&&!S.f.ls4,21:S.n>=.99,'21A':S.n>.86,22:S.n<=.01,'22A':S.n<.14,23:Math.abs(S.rot%1)<.12||S.rot%1>.88});
+const chain=()=>!S.door&&!S.es.console&&!S.es.tier&&!S.es.off;           // safety relay MSR127
+const valves=()=>S.started&&!S.guard&&!S.tier;                            // safety relay MSR126
+const live=()=>S.disc&&S.key==='on';
+const autoOn=()=>S.auto&&S.started&&!S.fault;
+const hyd=()=>(S.m1on?1:0)+(S.m2on?1:0);
+const len=()=>S.trav;
+const fin=f=>f.p>.99,fout=f=>f.p<.01;
+const say=m=>{S.note=m;S.noteT=5};
+function log(m){S.alarms.unshift([S.t,m]);if(S.alarms.length>60)S.alarms.pop()}
+function trip(m){if(S.fault===m)return;S.fault=m;S.fw=1;log(m);S.seq='idle';S.hornT=6;S.att=S.rounds=0;S.conv=0;S.cyc=S.tieReq=0;if(S.T&&S.T<3)S.T=0}
+function drop(m){ // main safety circuit opened
+  if(S.started||S.warn){S.started=0;S.warn=0;S.T=0;S.seq='idle';S.conv=0;S.dir=0;if(m)trip(m)}}
+function cycleEye(){const e=eyes(),n=S.plc.eye;return n==0?(e.a1||e.b1):n==1?(e.a1&&e.b1):n==2?(e.a2&&(e.a1||e.b1)):false} // 2B and level 3 are not wired on SN9204
+function highEye(){const e=eyes(),n=S.plc.hle;return n==1?(e.a1||e.b1):n==2?e.a2:false}
+
+/* ---- operator actions ---- */
+function pressStart(){
+  if(!live())return say(S.disc?'No control power. Turn the Baler key switch on.':'Dead, as it should be: the main disconnect is off.'),S.tried.dead=1;
+  if(S.started)return;
+  for(const k of ['door','guard','tier'])if(S[k])S.tried[k]=1;
+  if(S.door)return say('Will not start: hopper door open (LS6).');
+  if(!chain())return say('Will not start: an E-stop is pushed in.');
+  if(S.tier)return say('Will not start: tier out of position (LS5).');
+  if(S.guard)return say('Will not start: offside tier guard open (LS8).');
+  if(S.auto)return say('Mode must be in Hand to start the baler.');
+  if(S.fault)return say('Clear the fault first: Mode to Hand, then Reset.');
+  if(!S.warn){S.warn=15;log('STARTUP WARNING')}
+}
+function pressStop(){if(S.started||S.warn){drop();log('STOP PRESSED');S.stopT=S.t}}
+function pressReset(){
+  if(!live())return say('No control power.');
+  if(S.auto)return say('Set Mode to Hand before you press Reset.');
+  S.reset++;
+  const c=cause();if(S.fault&&c)return say('Still there: '+c);
+  S.fault=null;S.fw=0;S.hornT=0;S.stallT=0;S.fc=0;
+}
+function cause(){const l=LS();
+  if(S.door)return'hopper door open, LS6';if(S.es.console||S.es.tier||S.es.off)return'E-stop pushed in';
+  if(S.tier)return'tier out of position, LS5';if(S.guard)return'offside guard open, LS8';
+  if(l[1]&&l[2])return'LS1 and LS2 both on';if(S.f.oil)return'low oil';if(S.temp>=145)return'oil at '+Math.round(S.temp)+' °F'}
+const locked=()=>S.key==='out'&&!S.disc&&S.lock&&S.tag;
+function repair(k){
+  if(!locked()){S.unsafe=(S.unsafe||0)+1;return say('Stop. Power is not locked out. Key out, disconnect off, padlock and tag first.')}
+  const hit=Object.keys(S.f).filter(f=>FAULTS[f].fix===k);
+  if(!hit.length){S.wrong=(S.wrong||0)+1;return say('Nothing wrong there. Check the messages and PLC inputs again.')}
+  hit.forEach(f=>delete S.f[f]);if(k==='cool')S.temp=Math.min(S.temp,120);if(k==='oil')S.oilv=80;
+  say('Done. Take off your lock and tag, restore power, then Reset and Start.');
+}
+function inject(f){
+  if(f==='door'){S.door=1}else if(f==='tier'){S.tier=1}else if(f==='guard'){S.guard=1}else if(f==='estop'){S.es.off=1}
+  else{S.f[f]=f==='jam'?6.5:f==='hard'?99:1;if(f==='hot')S.temp=Math.max(S.temp,128);if(f==='oil')S.oilv=30}
+}
+const faultLeft=f=>({door:S.door,tier:S.tier,guard:S.guard,estop:S.es.off})[f]??S.f[f];
+function sendPLC(){S.plc={...S.sav[S.setup]}}
+
+/* ---- plunger ---- */
+function resist(x){const t=S.pend/BOX*MAT[S.mat].k,g=S.col0-x;if(t<.25)return g<=0?1e4:180;return 250+2450*(t/Math.max(g,.05))**2.2}
+function ram(cmd,target,dt){
+  S.dir=0;S.stall=0;const h=hyd();let want=h&&S.started?(S.T>1?1500:120):0;
+  if(cmd&&valves()&&h){
+    if(!LS()[22]){if(!S.T)say('Plunger is held: needles are not back at LS22.');cmd=0}
+    if(cmd>0&&S.x<target){
+      if(S.x<1&&!S.pend){S.pend=S.box;S.box=0}
+      else if(S.box&&S.x<OPEN){S.pend+=S.box;S.box=0}
+      const v=(S.psi<875?24:7)*h/2;let nx=Math.min(target,S.x+v*dt),R=resist(nx);
+      const jam=(S.f.jam>0||S.f.hard)&&nx>=58,P=S.plc;
+      if(S.grip&&S.ten&&(jam||R>=P.dump)&&P.dump<3000){S.grip=0;S.recT=P.rec}
+      if(jam){S.stall=1;want=3000;nx=Math.min(nx,58.5)<S.x?S.x:Math.min(nx,58.5)}
+      else if(!S.grip&&R>=700){const d=nx-S.x;S.col0+=d;S.trav+=d;S.wheel+=d;want=S.ten?Math.max(1500,S.psi*.97):760;if(S.psi>=want)want=1500}
+      else if(R>=3000){S.stall=1;want=3000;nx=S.x}
+      else want=R;
+      if(S.stall&&S.psi<2950)S.psi+=6000*dt;
+      S.x=nx;S.dir=S.stall?0:1;
+      if(R<9e3&&S.grip&&!S.stall)S.psi=Math.max(S.psi,Math.min(R,2990));
+    }else if(cmd<0&&S.x>0){
+      if(S.pend){S.box+=S.pend;S.pend=0}
+      S.x=Math.max(0,S.x-28*h/2*dt);S.dir=-1;want=480;
+    }
+  }
+  S.psi+=(want-S.psi)*Math.min(1,dt*(want>S.psi?14:7));
+  if(S.stall)S.stallT+=dt;else if(S.dir)S.stallT=0;
+}
+function strokeEnd(){ // compressed charge joins the column
+  const t=S.pend/BOX*MAT[S.mat].k,g=S.col0-S.x;S.strokes++;
+  if(t>.25){const L=Math.max(g,.5);S.pads.push([+L.toFixed(2),S.strokes%5,t*MAT[S.mat].lb]);S.avg=S.avg*.7+L*.3;S.col0=S.x;S.lost=0}else S.lost++;
+  S.pend=0;if(S.f.jam<=0)delete S.f.jam;S.att=S.rounds=0;
+}
+/* ---- tie cycle: 1 to LS4, 2 pressurise, 3 needles in, 4 expansion, 5 needles out, 6 twist fwd, 7 twist rev ---- */
+function beginTie(){S.T=1;S.tT=0;S.cnt=0;S.picked=0;S.knots=0;log('TIE CYCLE STARTED')}
+function endTie(){
+  const L=S.pads.reduce((a,p)=>a+p[0],0),w=Math.round(S.pads.reduce((a,p)=>a+p[2],0));
+  S.done.unshift({len:Math.round(L),w,pads:S.pads.slice().reverse().map(p=>[p[0],p[1]]),k:1});if(S.done.length>7)S.done.pop();
+  S.pads=[];S.trav=0;S.lastW=w;S.lastL=Math.round(L);S.bales++;S.life++;S.byG[S.setup]++;S.stamps.push(S.t);S.T=0;S.cnt=0;S.rot=0;S.cut=0;S.knots=1;
+  if(S.plc.dust)S.dustN=S.plc.dust;log('BALE TIED: '+Math.round(L)+' IN, ABOUT '+w+' LB');
+}
+function tier(dt,au){
+  const H=S.hold,l=LS(),ok=valves()&&hyd();S.tT+=dt;
+  if(S.T===1&&l[4]){S.T=2;S.tT=0}
+  if(S.T===2){S.tp2=Math.min(1500,S.tp2+(ok?1700*dt:0));if(S.tp2>=1500){S.T=3;S.tT=0}}
+  if(!S.T){S.tp2=Math.max(0,S.tp2-3000*dt);return}
+  const go=ok&&S.tp2>800;
+  if(S.T===3&&go&&(au||H.nin)){let v=l['21A']?.16:.62;S.n=Math.min(S.f.slots?.55:1,S.n+v*dt)}
+  if(S.T===3&&LS()[21]){S.T=S.plc.exp>0?4:5;S.tT=0;S.picked=1}
+  if(S.T===4){S.grip=0;S.recT=.5;if(S.tT>=S.plc.exp){S.T=5;S.tT=0}}
+  if(S.T===3&&!au&&go&&H.nout)S.n=Math.max(0,S.n-.5*dt);
+  if(S.T===5&&go&&(au||H.nout)){let v=S.n<.14?.16:.62;S.n=Math.max(0,S.n-v*dt)}
+  if(S.T===5&&S.n<=.01){S.n=0;S.T=6;S.tT=0;S.cnt=0;S.rot=0;return}
+  if(S.T===6&&go&&(au||H.tfw)){S.rot+=dt;S.cut=Math.min(1,S.rot/1.25);if(!S.f.ls23)S.cnt=Math.floor(S.rot+.02);if(S.cnt>=S.plc.tf){S.T=7;S.tT=0;S.cnt=0;S.rot=0;S.knots=1}}
+  else if(S.T===7&&go&&(au||H.trv)){S.rot+=dt;S.cut=Math.max(0,1-S.rot/1.25);if(!S.f.ls23)S.cnt=Math.floor(S.rot+.02);if(S.cnt>=S.plc.tr)endTie()}
+  const lim={1:9,2:8,3:11,5:11,6:S.plc.tf+8,7:S.plc.tr+8}[S.T];
+  if(au&&S.tT>lim)trip({1:'TIME OUT: PLUNGER NOT AT TIE (LS4)',2:'TIME OUT: NO TIER PRESSURE',3:'TIME OUT: NEEDLES NOT ADVANCED (LS21)',5:'TIME OUT: NEEDLES NOT RETRACTED (LS22)',6:'TIME OUT: TWIST COUNT (LS23)',7:'TIME OUT: TWIST COUNT (LS23)'}[S.T]||'TIME OUT');
+  S.tw+=(S.T===6?1:S.T===7?-1:0)*(go&&(au||H.tfw||H.trv)?dt:0);
+}
+/* ---- automatic sequence ---- */
+function auto(dt){
+  const P=S.plc,front=P.from||S.dustN>0,tgt=P.to?LS4:LS1;
+  if(S.T){ram(S.T===1?1:0,LS4,dt);tier(dt,1);if(S.T===1&&S.stallT>2)S.grip=0,S.recT=P.rec;
+    if(!S.T&&!S.fault){S.seq=S.dustN||P.from?'idle':'ret';S.rT=0}return}
+  tier(dt,1);
+  const demand=(S.eyeT>=P.ctime&&cycleEye())||S.cyc;
+  if(S.seq==='idle'){
+    if(S.tieReq){S.tieReq=0;if(S.pads.length||S.trav>3){S.seq='adv';S.wantTie=1}else say('No bale in front of the plunger yet.');ram(0,0,dt);return}
+    if(!S.partial&&!demand){const home=front?tgt:0;if(front&&S.x<tgt-.1){ram(1,tgt,dt);return}if(!front&&S.x>0){ram(-1,0,dt);return}}
+    if(demand&&hyd()){
+      if(!S.cyc){S.fc++;if(S.lost<2)S.fc=Math.min(S.fc,3);if(S.fc>P.fcount){trip('FALSE CYCLE COUNT EXCEEDED');return}}
+      S.cyc=0;S.partial=0;S.seq=front?'back':'adv';S.idle=0}
+    ram(0,0,dt);return}
+  if(S.seq==='back'){ram(-1,0,dt);if(S.x<=0){S.sT+=dt;if(S.sT>.4){S.sT=0;S.seq='adv'}}return}
+  if(S.seq==='adv'){
+    ram(1,tgt,dt);
+    if(S.stallT>1.6){S.stallT=0;S.att++;if(S.f.jam)S.f.jam--;if(S.f.jam<=0)delete S.f.jam;S.grip=0;S.recT=9;
+      if(S.att>5){S.att=0;S.rounds++;log('ANTI-STALL: JAM BUSTER, ROUND '+S.rounds);if(S.rounds>=3){trip('PLUNGER STALL FAILURE');return}S.seq='jb';S.sT=0}
+      else{log('ANTI-STALL: TRY '+S.att+' OF 5');S.seq='asr';S.sT=0}return}
+    if(S.x>=tgt-.05){strokeEnd();S.recT=Math.min(S.recT,P.rec);
+      if(len()>=P.tie||S.wantTie){S.wantTie=0;beginTie();return}
+      if(front){S.seq='idle';if(S.dustN)S.dustN--;return}
+      S.seq='ret';S.rT=P.part;S.partial=0;
+      if(P.pad&&P.pad1&&P.pad2){const r=(P.tie-len())/S.avg;if(r<.5)S.rT=P.pad2;else if(r<.75)S.rT=P.pad1}}
+    return}
+  if(S.seq==='asr'){ram(-1,0,dt);S.sT+=dt;if(S.sT>1||S.x<=0)S.seq='adv';return}
+  if(S.seq==='jb'){ram(-1,0,dt);if(S.x<=0){S.sT+=dt;S.jb=S.sT<1.2?Math.min(1,S.jb+dt):Math.max(0,S.jb-dt);if(S.sT>2.6){S.jb=0;if(S.f.jam)S.f.jam-=2;if(S.f.jam<=0)delete S.f.jam;S.seq='adv'}}return}
+  if(S.seq==='ret'){if(S.rT){S.sT+=dt;ram(-1,0,dt);if(S.sT>=S.rT||S.x<=0){S.sT=0;S.partial=S.x>0;S.rT=0;S.seq='idle'}}else{ram(-1,0,dt);if(S.x<=0)S.seq='idle'}}
+}
+function hand(dt){
+  const H=S.hold;S.seq='idle';S.partial=0;S.cyc=S.tieReq=0;let c=0,t=LS1;
+  if(H.tieR&&S.T){S.T=0;S.tT=0;log('TIE CYCLE RESET')}
+  if(!S.T&&H.adv&&H.tie&&hyd()&&valves())beginTie();
+  if((S.T===1||S.T===2)&&!(H.adv&&H.tie)){S.T=0;say('Hold Advance and Tie cycle together until the tier is pressurised.')}
+  if(S.T===1){c=1;t=LS4}else if(!S.T){c=H.adv?1:H.ret?-1:0}
+  const was=S.x;ram(c,t,dt);
+  if(c>0&&was<LS1-.05&&S.x>=LS1-.05)strokeEnd();
+  if(S.stallT>2&&c>0&&!S.T)say('Plunger stalled at '+Math.round(S.psi/50)*50+' psi. Retract, set Tension to Dump and try again.');
+  tier(dt,0);
+}
+/* ---- one PLC scan ---- */
+function step(dt){
+  S.t+=dt;if(S.noteT>0)S.noteT-=dt;if(S.hornT>0)S.hornT-=dt;
+  const P=S.plc,H=S.hold,l=LS();
+  if(!live()){if(S.started||S.warn)drop();if(S.alarms.length&&!S.disc)S.alarms=[];S.sup=0}
+  if(live()&&!chain())drop(S.door?'HOPPER DOOR OPEN! (LS6)':'EMERGENCY STOP PRESSED');
+  if(S.warn>0){S.warn-=dt;if(S.warn<=0){S.warn=0;S.started=1;log('BALER STARTED')}}
+  if(S.started&&!S.fault){
+    if(S.tier)trip('TIER OUT OF POSITION - LS5');else if(S.guard)trip('OFFSIDE GUARD OPEN - LS8');
+    else if(l[1]&&l[2])trip('LIMIT SWITCH FAILURE: LS1 AND LS2');else if(S.f.oil)trip('LOW OIL');else if(S.temp>=152)trip('HOT OIL')}
+  // motors, with the intermittent (sleep) option
+  const busy=S.dir||S.T||cycleEye()||!autoOn();S.idle=busy?0:S.idle+dt;S.slpOn=P.im&&S.idle>P.slp*60?1:0;
+  S.m1on=S.started&&S.m1&&!S.slpOn?1:0;S.m2on=S.started&&S.m2&&!(P.im&&S.idle>P.slp*30)?1:0;
+  // tension
+  if(!S.ten)S.grip=0;else if(!S.grip&&S.T!==4&&S.psi<P.dump*.62&&S.seq!=='asr'){S.recT-=dt;if(S.recT<=0)S.grip=1}
+  S.tp+=((S.grip?(hyd()||S.tp>1500?2000:S.tp):120)-S.tp)*Math.min(1,dt*6);
+  // plunger and tier
+  if(autoOn())auto(dt);else if(S.started&&!S.auto)hand(dt);else{ram(0,0,dt);if(!S.T)S.tp2=Math.max(0,S.tp2-3000*dt)}
+  if(S.jbd=H.jb&&S.started&&!autoOn())S.jb=Math.min(1,S.jb+dt);else if(S.seq!=='jb')S.jb=Math.max(0,S.jb-dt);
+  // cycle, high level and jam eyes
+  const ce=cycleEye();S.eyeT=ce?S.eyeT+dt:0;if(!ce)S.fc=0;
+  const he=highEye();S.hlT=he?S.hlT+dt:0;if(S.hl&&S.hlT>=P.hlt)S.hlOn=1;
+  S.hlR=he?0:S.hlR+dt;if(S.hlOn&&(S.hlR>=P.hlr||!S.hl))S.hlOn=0;
+  S.mist=he&&S.hlT>P.wm1&&S.hlT<P.wm1+P.wm2?1:0;
+  // conveyor
+  if(S.conv&&S.fault&&S.auto)S.conv=0;
+  const block=!S.started?'baler not started':S.hlOn?'high level':S.dir>0&&!P.mpa?'off during advance':S.dir<0&&!P.mpr?'off during retract':S.T&&!P.ctie?'off during tie':'';
+  S.block=block;S.cr=S.started&&((S.conv&&!block)||(H.jog&&(!block||block==='high level')))?1:0;
+  // hopper
+  if(S.cr){S.belt+=dt*18;const v=S.feed*dt;if(S.f.bridge)0;else if(S.x<1&&S.box<BOX)S.box+=v;else S.top+=v}
+  const cap=BOX*fr();if(!S.f.bridge&&S.top>0&&S.box<cap&&S.dir<=0&&S.x<OPEN){const m=Math.min(S.top,cap-S.box,70*dt);S.top-=m;S.box+=m}
+  S.top=Math.min(S.top,78);
+  // oil: circulating pump and coolers run off the baler
+  S.fanOn=S.started&&(S.fan||S.temp>112||(S.fanOn&&S.temp>104))?1:0;
+  const heat=S.started?hyd()*.12+S.psi/3000*.55:0,cool=(S.temp-72)*(S.fanOn?(S.f.hot?.0015:.016):.0022);S.temp+=(heat-cool+(S.f.hot&&S.started?.55:0))*dt;
+  if(S.temp>140&&!S.hotW){S.hotW=1;log('WARNING: OIL OVER 140 F')}if(S.temp<136)S.hotW=0;
+  // hours
+  const h=dt/3600;if(S.m1on)S.hrs.m1+=h;if(S.m2on)S.hrs.m2+=h;if(S.fanOn)S.hrs.hx+=h;if(S.started)S.hrs.cp+=h;
+  if(autoOn()){S.runSec+=dt;if(S.seq==='idle'&&!S.T)S.idleSec+=dt}
+}
+/* ---- process messages, as the Baler Status page shows them ---- */
+const TIE=['','TIE: PLUNGER TO LS4','TIE: PRESSURISING TIER','TIE: NEEDLES IN','TIE: EXPANSION TIME','TIE: NEEDLES OUT','TIE: TWIST FORWARD','TIE: TWIST REVERSE'];
+function msgs(){
+  const m=[],l=LS();if(!live())return m;
+  if(S.fault)m.push('!'+S.fault);
+  if(S.door&&S.fault!=='HOPPER DOOR OPEN! (LS6)')m.push('!HOPPER DOOR OPEN! (LS6)');
+  if(S.warn)m.push('STARTUP WARNING: '+Math.ceil(S.warn)+' SEC');
+  if(!S.started&&!S.warn&&!S.fault)m.push('BALER STOPPED. PRESS START IN HAND.');
+  if(S.T)m.push(TIE[S.T]+(S.T>5?' '+S.cnt+' OF '+(S.T===6?S.plc.tf:S.plc.tr):''));
+  if(S.T&&autoOn()&&S.tT>6&&S.T!==6)m.push('WARNING: TIE STEP IS TAKING TOO LONG');
+  if(S.T===3&&!S.auto&&S.tp2>=1500&&S.n<.01)m.push('TIER IS PRESSURISED');
+  if(S.att||S.rounds)m.push('ANTI-STALL: TRY '+(S.att||1)+' OF 5, ROUND '+(S.rounds+1)+' OF 3');
+  if(S.started&&!hyd())m.push(S.slpOn?'MAIN MOTORS SLEEPING':'MAIN MOTORS OFF');
+  if(S.hlOn)m.push('HIGH LEVEL: CONVEYOR HELD');
+  if(S.conv&&S.block&&!S.hlOn)m.push('CONVEYOR HELD: '+S.block.toUpperCase());
+  if(S.temp>140)m.push('!WARNING: HOT OIL '+Math.round(S.temp)+' F');
+  if(S.fc>4)m.push('WARNING: FALSE CYCLE '+S.fc+' OF '+S.plc.fcount);
+  if(!S.ten&&S.started)m.push('TENSION SWITCH IS ON DUMP');
+  if(S.plc.eye>2)m.push('CYCLE EYE '+S.plc.eye+' HAS NO SENSOR FITTED');
+  if(autoOn()&&!S.T&&!S.att)m.push(S.seq==='idle'?'WAITING FOR MATERIAL':S.seq==='adv'?'PLUNGER ADVANCING':'PLUNGER RETRACTING');
+  if(S.started&&!S.auto&&!S.T&&!S.fault)m.push(S.dir>0?'PLUNGER ADVANCING':S.dir<0?'PLUNGER RETRACTING':l[2]?'PLUNGER RETRACTED (LS2)':l[1]?'PLUNGER ADVANCED (LS1)':'PLUNGER STOPPED MID-STROKE');
+  return m;
+}
+/* ---- every limit switch and infrared eye this baler has: tag, name on the schematic, address, manual page, words for on and off ---- */
+const SEN=[['LS1','Plunger advanced','I:2/0','130','Made','Off'],['LS2','Plunger retracted','I:2/1','130','Made','Off'],['LS3','Bale length count','I:2/2','39, 130','Pulse','Off'],['LS4','Plunger at tie','I:2/3','108, 130','Made','Off'],
+['LS5','Tier in position','I:2/4','95, 130','In place','Out'],['LS6','Hopper door','I:2/5','62, 130','Closed','Open'],['LS8','Offside tier guard','I:2/6','130','Closed','Open'],
+['LS21','Needles advanced','I:2/7','92, 130','Made','Off'],['LS21A','Needles slowdown','I:2/8','92, 130','Made','Off'],['LS22','Needles retracted','I:2/9','92, 130','Made','Off'],['LS22A','Needles safe/slow','I:2/10','92, 130','Made','Off'],['LS23','Twist count/position','I:2/11','97, 130','Made','Off'],
+['LS36','Jam buster home','I:3/4','131','Made','Off'],['IR 1A','Level 1A infrared','I:1/11','79, 127','Blocked','Clear'],['IR 1B','Level 1B infrared','I:1/12','79, 127','Blocked','Clear'],['IR 2A','Level 2A infrared','I:1/13','79, 127','Blocked','Clear']];
+function sensors(){const l=LS(),e=eyes(),o={LS3:S.wheel%2>1,LS5:!S.tier,LS6:!S.door,LS8:!S.guard,LS23:l[23]&&!S.f.ls23,LS36:S.jb<.05,'IR 1A':e.a1,'IR 1B':e.b1,'IR 2A':e.a2};
+  for(const k of ['1','2','4','21','21A','22','22A'])o['LS'+k]=l[k];
+  const p=live(),c={};for(const k in o)c[k]=!p?'':/^IR/.test(k)?(o[k]?'bad':''):/^LS[568]$/.test(k)?(o[k]?'on':'bad'):o[k]?'on':'';return{o,c}}
+/* ---- PLC points, addressed as on schematic SN9204 sheets 5 to 11 ---- */
+function IO(){const l=LS(),e=eyes(),H=S.hold,p=live(),a=autoOn(),go=valves()&&hyd(),ni=S.T===3&&go&&(a||H.nin),no=S.T===5&&go&&(a||H.nout);
+return{in:[
+['I:1/0','Power on (MCR1)',S.started],['I:1/1','Motor #1 aux',S.m1on],['I:1/2','Motor #2 aux',S.m2on],['I:1/9','Auto fan on (temp switch)',S.temp>112],['I:1/10','Hot oil detected',S.temp>140],['I:1/11','Level 1A infrared',e.a1],['I:1/12','Level 1B infrared',e.b1],['I:1/13','Level 2A infrared',e.a2],['I:1/14','Level 3A infrared (optional)',0],
+['I:2/0','LS1 plunger advanced',l[1]],['I:2/1','LS2 plunger retracted',l[2]],['I:2/2','LS3 bale length count',S.wheel%2>1],['I:2/3','LS4 plunger at tie',l[4]],['I:2/4','LS5 tier out of position',S.tier],['I:2/5','LS6 hopper door open',S.door],['I:2/6','LS8 offside guard open',S.guard],['I:2/7','LS21 needles advanced',l[21]],['I:2/8','LS21A needles slowdown',l['21A']],['I:2/9','LS22 needles retracted',l[22]],['I:2/10','LS22A needles safe/slow',l['22A']],['I:2/11','LS23 twist count/position',l[23]&&!S.f.ls23],
+['I:3/4','LS36 jam buster home',S.jb<.05],['I:3/5','Low oil detected (optional)',S.f.oil],['I:3/6','C-pump aux',S.started],['I:3/8','Automatic mode',S.auto],['I:3/9','Reset faults',H.reset],['I:3/10','Manual tension dump',!S.ten],['I:3/11','Motor #1 on',S.m1],['I:3/12','Motor #2 on',S.m2],['I:3/13','Fan on',S.fan],['I:3/14','Conveyor on',H.conS],['I:3/15','Conveyor off',H.conX],
+['I:4/0','Conveyor jog',H.jog],['I:4/1','Jam buster advance',H.jb],['I:4/2','High level enable',S.hl],['I:4/8','Plunger advance',H.adv],['I:4/9','Plunger retract',H.ret],['I:4/10','Tie cycle initiate',H.tie],['I:4/11','Reset tie cycle',H.tieR],['I:4/12','Needles advance',H.nin],['I:4/13','Needles retract',H.nout],['I:4/14','Twisters forward',H.tfw],['I:4/15','Twisters reverse',H.trv]].map(r=>[r[0],r[1],p&&r[2]?1:0]),
+out:[
+['O:5/0','Needles advance',ni],['O:5/1','Needles retract',no||(S.T===6||S.T===7)&&go],['O:5/2','Needles advance fast',ni&&!l['21A']],['O:5/3','Needles retract fast',no&&!l['22A']],['O:5/4','Twist forward',S.T===6&&go&&(a||H.tfw)],['O:5/5','Twist reverse',S.T===7&&go&&(a||H.trv)],['O:5/6','Rod to tank',S.dir>0],['O:5/7','Plunger advance',S.dir>0||S.stall],['O:5/8','Plunger retract',S.dir<0],['O:5/9','Tier pressure',S.T>1],['O:5/10','High volume',S.dir&&S.m1on&&S.psi<850],['O:5/11','High volume pump 2',S.dir&&S.m2on&&S.psi<900],['O:5/12','Unlock cylinder',S.dir<0],['O:5/13','Decompress',S.dir<0&&S.x>86],['O:5/14','Tension control',S.started&&S.grip],
+['O:6/0','High level reached',S.hlOn],['O:6/1','Heat exchanger #1',S.fanOn],['O:6/2','Baler ready',a],['O:6/3','Startup/fault warn (amber)',S.warn||S.fault],['O:6/4','Tie cycle warning (blue)',S.T],['O:6/5','Audible warning (horn)',S.warn||S.hornT>0&&S.fault],['O:6/6','Main motor #1',S.m1on],['O:6/7','Main motor #2',S.m2on],['O:6/8','Conveyor #1',S.cr],['O:6/9','Conveyor on (pilot)',S.conv],['O:6/10','Low oil warning (optional)',S.f.oil],['O:6/11','Hot oil warning',S.temp>140],['O:6/12','Water mist (optional)',S.mist],['O:6/13','Circulating pump',S.started],['O:6/14','Heat exchanger #2',S.fanOn],
+['O:7/10','Jam buster in',S.jb&&!H.jb&&S.sT>1.2],['O:7/11','Jam buster out',H.jb||S.seq==='jb'&&S.sT<1.2&&S.jb]].map(r=>[r[0],r[1],p&&r[2]?1:0])}}
+/* ---- where each lesson begins ---- */
+const running=o=>fresh({started:1,m1:1,m2:1,m1on:1,m2on:1,conv:1,auto:1,box:18,trav:32,temp:104,psi:120,tp:2000,col0:92,
+  pads:[[8.1,0,170],[7.9,1,168],[8.4,2,176],[7.6,4,164]],bales:6,hrs:{...S.hrs},life:S.life,...o});
+
+/* ===== UI ===== */
+const $=i=>document.getElementById(i),mem=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem('baler.'+k));localStorage.setItem('baler.'+k,JSON.stringify(v))}catch(e){return null}};
+let speed=mem('speed')||1,sound=0,latch=!!mem('latch'),page='status',tab='console',les=null,li=0,lesT=0,selP=21,ioP='in',kp=null,seen0={},doneL=mem('done')||{},showTab;
+
+/* ---- the panel: four rows of five, as on the real door ---- */
+const plate=(l,a,b)=>`<span class="pl"><b>${l}</b>${a?`<em>${a}</em><em>${b}</em>`:''}</span>`;
+const two=(id,l,a,av,b,bv)=>`<div class="sw" id="c-${id}">${plate(l,a,b)}<i></i><button data-set="${id}" data-v="${av}" aria-label="${l} ${a}"></button><button data-set="${id}" data-v="${bv}" aria-label="${l} ${b}"></button></div>`;
+const spr=(id,l,a,an,b,bn)=>`<div class="sw" id="c-${id}">${plate(l,an,bn)}<i></i><button class="hold" data-h="${a}" aria-label="${l} ${an}, hold"></button><button class="hold" data-h="${b}" aria-label="${l} ${bn}, hold"></button></div>`;
+const pb=(id,l,c,o)=>`<button class="pb" id="c-${id}" data-h="${id}" style="--c:${c};--o:${o}">${plate(l)}<i></i></button>`;
+$('console').innerHTML=`<div class="pn" id="sws">${
+two('key','BALER','OFF',0,'ON',1)+pb('start','START','#17e08a','#12402c')+pb('stop','STOP','#ff3b2e','#33161a')+pb('reset','RESET','#55585c','#1b1c1e')+two('ten','TENSION','AUTO',1,'DUMP',0)+
+two('auto','MODE','HAND',0,'AUTO',1)+spr('plunger','PLUNGER','adv','ADV/CYC','ret','RET')+two('fan','FAN','AUTO',0,'ON',1)+two('m1','MOTOR #1','OFF',0,'ON',1)+two('m2','MOTOR #2','OFF',0,'ON',1)+
+spr('tie','TIE','tie','CYCLE','tieR','RESET')+spr('needles','NEEDLES','nin','IN','nout','OUT')+spr('twist','TWISTERS','tfw','FWD','trv','REV')+spr('conv','CONVEYOR','conS','START','conX','STOP')+pb('jog','JOG CONVEYOR','#55585c','#1b1c1e')+
+two('fl','FLUFFER(S)','OFF',0,'ON',1)+spr('f1','FLUFFER #1','f1i','IN','f1o','OUT')+spr('f2','FLUFFER #2','f2i','IN','f2o','OUT')+two('hl','HIGH LEVEL','OFF',0,'ON',1)}<div class="pb" id="c-hot" role="img" aria-label="Hot oil detected light" style="--c:#ffa61f;--o:#a8611c">${plate('HOT OIL DETECTED')}<i></i></div></div>
+<button class="es" id="c-estop" data-h="estop" aria-label="Emergency stop"><svg viewBox="0 0 104 104" aria-hidden="true"><circle cx="52" cy="52" r="51" fill="#dccb2f"/><circle cx="52" cy="52" r="51" fill="none" stroke="#9c8d14" stroke-width="2"/><path id="ea" d="M14 52a38 38 0 0 1 76 0" fill="none"/><path id="eb" d="M8 52a44 44 0 0 0 88 0" fill="none"/><g font-family="Barlow Condensed,Arial Narrow,sans-serif" font-weight="600" font-size="15" fill="#17181a" text-anchor="middle"><text letter-spacing="1"><textPath href="#ea" startOffset="50%">EMERGENCY</textPath></text><text letter-spacing="2"><textPath href="#eb" startOffset="50%">STOP</textPath></text></g><g class="cap"><circle cx="52" cy="54" r="31" fill="#7d1019"/><circle cx="52" cy="52" r="30" fill="#d4212c"/><circle cx="52" cy="52" r="20" fill="#bd1a26"/><path d="M34 44a20 20 0 0 1 18-12" fill="none" stroke="#f08a8a" stroke-width="3" stroke-linecap="round"/></g></svg></button>`;
+$('latch').checked=latch;$('latch').onchange=e=>{latch=e.target.checked;mem('latch',latch);S.hold={}};
+const tapped=k=>{ // edge actions
+  if(k==='start')pressStart();else if(k==='stop')pressStop();else if(k==='reset')pressReset();
+  else if(k==='estop'){S.es.console=S.es.console?0:1;if(!S.es.console)say('E-stop pulled out. Hand, Reset, then Start.')}
+  else if(k==='conS'){if(!S.started)say('Start the baler first.');else S.conv=1}
+  else if(k==='conX')S.conv=0;
+  else if(/^f\d/.test(k))say('No fluffers on this baler, so this switch does nothing here.');
+  else if(k==='adv'&&autoOn()&&!S.T)S.cyc=1;
+  else if(k==='tie'&&autoOn())S.tieReq=1;
+  else if(k==='tieR'&&S.auto&&S.T){if(S.n>.01)say('Needles are out. Switch to Hand and bring them back first.');else{S.T=0;S.seq='ret';S.rT=0}}
+  else if(['nin','nout','tfw','trv'].includes(k)&&S.started&&!S.T)say(S.auto?'Tier switches only work in Hand.':'The tier only has pressure in a tie cycle. Hold Adv and Tie cycle first.');
+  if(!live()&&!['estop','stop','start','reset'].includes(k))say('No control power. '+(S.disc?'Turn the Baler key switch on.':'The main disconnect is off.'));
+  else if(['adv','ret'].includes(k)&&live()){if(!S.started)say('The baler is not started.');else if(!hyd())say('Main motors are off.');else if(S.auto&&S.fault)say('Fault. Turn Mode to Hand, fix the cause and Reset.')}
+};
+const MOM=['start','stop','reset','estop'];
+function press(k,b){if(latch&&!MOM.includes(k)){const on=!S.hold[k];S.hold[k]=on?1:0;if(on){const o={adv:'ret',ret:'adv',nin:'nout',nout:'nin',tfw:'trv',trv:'tfw',tie:'tieR',tieR:'tie',conS:'conX',conX:'conS'}[k];if(o)S.hold[o]=0;tapped(k)}if(/^con|tieR/.test(k))setTimeout(()=>S.hold[k]=0,300)}else{S.hold[k]=1;tapped(k)}}
+const rel=k=>{if(!latch||MOM.includes(k))S.hold[k]=0};
+$('console').addEventListener('pointerdown',e=>{const b=e.target.closest('[data-h]');if(!b||e.button)return;try{b.setPointerCapture(e.pointerId)}catch(_){}press(b.dataset.h,b)});
+for(const ev of ['pointerup','pointercancel','lostpointercapture'])$('console').addEventListener(ev,e=>{const b=e.target.closest?.('[data-h]');if(b)rel(b.dataset.h)});
+$('console').addEventListener('contextmenu',e=>{if(e.target.closest('[data-h]'))e.preventDefault()});
+$('console').addEventListener('keydown',e=>{const b=e.target.closest('[data-h]');if(b&&(e.key===' '||e.key==='Enter')){e.preventDefault();if(!e.repeat)press(b.dataset.h,b)}});
+$('console').addEventListener('keyup',e=>{const b=e.target.closest('[data-h]');if(b&&(e.key===' '||e.key==='Enter'))rel(b.dataset.h)});
+$('console').addEventListener('click',e=>{const b=e.target.closest('[data-set]');if(!b)return;const k=b.dataset.set,v=+b.dataset.v;
+  if(k==='key'){if(S.key==='out')return say('The key is out. Put it back under Around the machine.');S.key=v?'on':'off';if(!v)S.hold={};return}
+  if(k==='auto'&&v&&!S.started)say('Mode is on Auto, but the baler only starts in Hand.');
+  if(k==='auto'&&v&&S.fault)say('Fault not cleared. The baler stays in manual until you Reset.');
+  if(k==='fl')say('No fluffers on this baler, so this switch does nothing here.');
+  if(k==='auto')S.hold={};S[k]=v});
+const KEYS={a:'adv',r:'ret',t:'tie',i:'nin',o:'nout',f:'tfw',v:'trv'};
+addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||/INPUT|SELECT/.test(e.target.tagName)&&e.target.type!=='checkbox')return;const k=KEYS[e.key.toLowerCase()];if(k){S.hold[k]=1;tapped(k)}});
+addEventListener('keyup',e=>{const k=KEYS[e.key.toLowerCase()];if(k)S.hold[k]=0});
+addEventListener('blur',()=>{if(!latch)S.hold={}});
+function drawConsole(){
+  const right={key:S.key==='on',auto:S.auto,m1:S.m1,m2:S.m2,hl:S.hl,ten:!S.ten,fan:S.fan,fl:S.fl};
+  const turn=(e,l,r)=>{e.style.setProperty('--r',l?'-38deg':r?'38deg':'0deg');const m=e.querySelectorAll('em');m[0].classList.toggle('on',!!l);m[1].classList.toggle('on',!!r)};
+  for(const k in right){const e=$('c-'+k),b=e.querySelectorAll('button');turn(e,!right[k],right[k]);b[0].setAttribute('aria-pressed',!right[k]);b[1].setAttribute('aria-pressed',!!right[k])}
+  for(const e of $('sws').querySelectorAll('.sw')){const b=e.querySelectorAll('.hold');if(b.length)turn(e,S.hold[b[0].dataset.h],S.hold[b[1].dataset.h])}
+  const lit={start:live()&&(S.started||S.warn&&S.t%1<.5),stop:live()&&!S.started,conv:live()&&S.conv,hot:live()&&S.temp>140};for(const k in lit)$('c-'+k).classList.toggle('lit',!!lit[k]);
+  for(const k of ['start','stop','reset','jog'])$('c-'+k).classList.toggle('down',!!S.hold[k]);
+  $('c-estop').classList.toggle('in',!!S.es.console);$('c-key').classList.toggle('out',S.key==='out');
+  lamps().forEach((v,i)=>{$('l'+i).classList.toggle('lit',!!v);$('m'+i).classList.toggle('lit',!!v)});
+}
+const blink=()=>performance.now()%700<350;
+const lamps=()=>[live(),autoOn(),live()&&(S.warn||S.fault)&&blink(),live()&&S.T]; // top to bottom: clear, green, amber, blue
+
+/* ---- touchscreen ---- */
+const nav=(...a)=>`<div class="nv">${a.map(([p,l])=>`<button id="n-${p}" data-go="${p}">${l}</button>`).join('')}</div>`,V=k=>`<b data-t="${k}"></b>`;
+const fmt=(p,v)=>p[5]==='onoff'?(v?'ON':'OFF'):p[5]?.includes('|')?p[5].split('|')[v]:(+v).toFixed(1);
+const PAGES={
+status:()=>`<h2>BALER STATUS</h2><div class="tri"><div><span>BALE LENGTH</span><button data-ed="trav" data-t="len" aria-label="Bale length, press to change"></button><small>(PRESS TO CHANGE)</small></div><div><span>TIE LENGTH</span><button data-ed="tie" data-t="tie" style="color:#fff" aria-label="Tie length, press to change"></button><small>(PRESS TO CHANGE)</small></div><div><span>ACTIVE GRADE</span><b class="sm" data-t="grade"></b></div><div><span>SYSTEM PRESSURE (PSI)</span>${V('psi')}</div><div><span>FLUFFER #1 LOAD (HORSEPOWER)</span><b>0</b></div><div><span>FLUFFER #2 LOAD (HORSEPOWER)</span><b>0</b></div></div><div class="mb"><div class="mh"><span>BALER STATUS</span><time data-t="clk"></time></div><div id="ms"></div><div class="ar"><button data-a="up" aria-label="Scroll messages up">▲</button><button data-a="dn" aria-label="Scroll messages down">▼</button></div></div>${nav(['pass','ENTER PASSWORD'],['setup','MACHINE SETUP'],['trend','BALER TRENDING'],['alarm','ALARM HISTORY'],['io','PLC I/O'],['fluff','FLUFFER STATUS'])}`,
+fluff:()=>`<h2>FLUFFER STATUS</h2><div class="tri" style="grid-template-columns:1fr 1fr"><div><span>FLUFFER #1 LOAD (HP)</span><b>0</b></div><div><span>FLUFFER #2 LOAD (HP)</span><b>0</b></div></div><p class="dead">NO FLUFFERS FITTED ON THIS BALER</p>${nav(['status','BACK'])}`,
+setup:()=>`<h2>GRADE SETTINGS</h2><p class="cy" data-t="su"></p><div class="ls" id="pl" tabindex="-1">${PAR.map((p,i)=>`<button data-p="${i}" id="p-${p[0]}"><span></span><span></span></button>`).join('')}</div><div class="nv"><button class="tl" data-a="prev">PREV SETUP</button><button class="tl" data-a="edit" id="b-edit">EDIT ITEM</button><button class="tl" data-a="next">NEXT SETUP</button><button class="tl" data-a="save" id="b-save">SAVE CHANGES</button><button class="tl" data-a="send" id="b-send">SEND SETUP TO PLC</button><button data-go="status" id="n-status">BACK</button></div><p style="color:#ffe94d;font-size:14px" data-t="hint"></p>`,
+trend:()=>`<h2>TRENDING DATA</h2><div class="tri">${[['SETTABLE BALE COUNT','b1'],['LIFETIME BALE COUNT','b2'],['BALES PER HOUR','b3'],['IDLE MINUTES PER HOUR','b4'],['MAIN MOTOR #1 HOURS','m1'],['MAIN MOTOR #2 HOURS','m2'],['HEAT EXCHANGER HOURS','hx']].map(r=>`<div><span>${r[0]}</span>${V('t'+r[1])}</div>`).join('')}</div><p class="cy" style="text-align:center">BALES MADE PER GRADE</p><div class="tri" style="grid-template-columns:repeat(5,1fr)">${[0,1,2,3,4].map(i=>`<div><span>SETUP ${i+1}</span>${V('g'+i)}</div>`).join('')}</div>${nav(['zero','RESET GRADE COUNTERS'],['status','BACK'])}`,
+alarm:()=>`<h2>ALARM HISTORY</h2><div class="ls" id="al" style="flex:1;padding:8px;color:#fff"></div>${nav(['status','BACK'])}`,
+io:()=>`<h2>${ioP==='in'?'INPUTS':'OUTPUTS'}</h2><div class="io" id="io">${IO()[ioP].map(r=>`<p><span>${r[0]}</span>${r[1]}</p>`).join('')}</div><p style="color:#ffe94d;font-size:14px">WHITE = OFF, GREEN = ON</p>${nav([ioP==='in'?'iout':'iin',ioP==='in'?'OUTPUTS':'INPUTS'],['status','BACK'])}`};
+let built='',liveWas=null;
+function go(p){
+  if(p==='pass')return keypad('ENTER PASSWORD',0,9999,v=>{if(v==100){S.sup=1;say('Supervisor level is active.')}else say('Wrong password. In this simulator it is 100.')});
+  if(p==='zero'){if(!S.sup)return say('Supervisor password needed.');S.byG=[0,0,0,0,0];return}
+  if(p==='iout'){ioP='out';p='io'}else if(p==='iin'){ioP='in';p='io'}else if(p==='io')ioP='in';
+  page=p;S.seen[p]=1;built='';const h=$('hmi').getBoundingClientRect(),b=$('stage').getBoundingClientRect().bottom;if(h.height&&h.top<b)scrollBy(0,h.top-b-12)}
+function keypad(t,min,max,cb,show){kp={t,min,max,cb,v:'',show};$('kp').hidden=false;$('kp').innerHTML=`<div role="dialog" aria-label="${t}"><p>${t}<br>RANGE ${show?'0 TO 9999':min+' TO '+max}</p><output id="ko"></output>${[7,8,9,4,5,6,1,2,3,'.',0,'BS'].map(k=>`<button data-k="${k}">${k}</button>`).join('')}<button data-k="C">ESC</button><button class="w" data-k="E">ENTER</button></div>`}
+function key(k){if(!kp)return;if(k==='C'){kp=null;$('kp').hidden=true;return}
+  if(k==='E'){const v=parseFloat(kp.v),c=kp;if(isNaN(v)||v<c.min||v>c.max){$('ko').textContent='OUT OF RANGE';c.v='';return}kp=null;$('kp').hidden=true;c.cb(v);return}
+  if(k==='BS')kp.v=kp.v.slice(0,-1);else if(kp.v.length<6)kp.v+=k;$('ko').textContent=kp.t==='ENTER PASSWORD'?'*'.repeat(kp.v.length):kp.v}
+addEventListener('keydown',e=>{if(!kp)return;const k=e.key==='Enter'?'E':e.key==='Escape'?'C':e.key==='Backspace'?'BS':/^[0-9.]$/.test(e.key)?e.key:'';if(k){e.preventDefault();e.stopPropagation();key(k)}},true);
+$('hmi').addEventListener('click',e=>{const b=e.target.closest('button')||e.target.closest('.tri>div')?.querySelector('[data-ed]');if(!b)return;const d=b.dataset;
+  if(d.k!==undefined)return key(d.k);if(d.go)return go(d.go);
+  if(d.ed){if(!S.sup)return say('Press Enter password first. Supervisor level is needed to change this.');if(d.ed==='tie')return keypad('TIE LENGTH',24,96,v=>{S.plc.tie=S.scr[S.setup].tie=S.sav[S.setup].tie=v});return keypad('BALE LENGTH',0,96,v=>{S.trav=v})}
+  if(d.p!==undefined){selP=+d.p;return}
+  if(d.a==='prev'||d.a==='next'){S.setup=(S.setup+(d.a==='next'?1:4))%5;S.sent=0;return}
+  if(d.a==='up'||d.a==='dn'){$('ms').scrollBy(0,d.a==='up'?-40:40);return}
+  if(!d.a)return;if(!S.sup)return say('Supervisor level is needed. Go back and enter the password.');
+  const p=PAR[selP],s=S.scr[S.setup];
+  if(d.a==='edit'){if(p[4]===1&&p[5]!=='int')s[p[0]]=s[p[0]]?0:1;else keypad(p[1].toUpperCase(),p[3],p[4],v=>{s[p[0]]=p[5]==='int'?Math.round(v):v})}
+  if(d.a==='save'){S.sav[S.setup]={...s};say('Saved to the screen. Now send it to the PLC.')}
+  if(d.a==='send'){sendPLC();const q=JSON.stringify(S.plc)!==JSON.stringify(s);say(q?'Sent, but you have unsaved edits. Save changes, then send again.':'Setup '+(S.setup+1)+' is now running in the PLC.')}});
+const set=(k,v,c)=>{for(const e of $('hmi').querySelectorAll('[data-t="'+k+'"]')){if(e.textContent!==v)e.textContent=v;if(c)e.style.color=c}};
+const hms=t=>{const d=new Date(T0+t*1000);return d.toTimeString().slice(0,8)};const T0=Date.now();
+function drawScreen(){
+  const on=live();if(on!==liveWas){built='';liveWas=on;if(!on){page='status';kp=null;$('kp').hidden=true}}
+  const id=page+ioP;if(built!==id){$('pg').innerHTML=on?PAGES[page]():'<p class="dead">Screen is dark.<br>No control power.</p>';built=id}
+  if(!on)return;
+  const r=S.trav/S.plc.tie;set('len',Math.round(S.trav)+'',r<.75?'#7dea5b':r<.9?'#ffe94d':'#ff5a4a');set('tie',S.plc.tie+'');set('grade','SETUP '+(S.setup+1));{const d=new Date(),z=n=>String(n).padStart(2,'0');set('clk',z(d.getMonth()+1)+'/'+z(d.getDate())+'/'+z(d.getFullYear()%100)+' '+d.toTimeString().slice(0,8))}set('psi',Math.round(S.psi/10)*10+'');
+  if(page==='status'){const m=msgs(),h=m.map(x=>`<p${x[0]==='!'?' class="al"':''}>${x.replace('!','')}</p>`).join('')+(S.sup?'<p style="color:#5ce9ee">SUPERVISOR LEVEL</p>':'');if($('ms').dataset.h!==h){$('ms').dataset.h=h;$('ms').innerHTML=h}}
+  if(page==='setup'){const s=S.scr[S.setup],v=S.sav[S.setup];set('su','SETUP '+(S.setup+1)+(S.sup?'':'  (VIEW ONLY, ENTER PASSWORD TO EDIT)'));PAR.forEach((p,i)=>{const b=$('p-'+p[0]);b.classList.toggle('sel',i===selP);b.children[0].textContent=(s[p[0]]!==v[p[0]]?'* ':'')+p[1].toUpperCase();b.children[1].textContent=fmt(p,s[p[0]])});
+    const un=JSON.stringify(s)!==JSON.stringify(v),ns=JSON.stringify(v)!==JSON.stringify(S.plc);set('hint',un?'UNSAVED EDITS. PRESS SAVE CHANGES.':ns?'PLC IS RUNNING DIFFERENT VALUES. PRESS SEND SETUP TO PLC.':'SCREEN AND PLC MATCH.')}
+  if(page==='trend'){set('tb1',S.bales+'');set('tb2',S.life+'');const rec=S.stamps.filter(t=>t>S.t-3600).length;set('tb3',S.t>30?Math.round(rec*3600/Math.min(3600,S.t))+'':'0');set('tb4',S.runSec>5?Math.round(60*S.idleSec/S.runSec)+'':'0');for(const k of ['m1','m2','hx'])set('t'+k,S.hrs[k].toFixed(1));S.byG.forEach((v,i)=>set('g'+i,v+''))}
+  if(page==='alarm'){const h=S.alarms.map(a=>`<p>${hms(a[0])} ${a[1]}</p>`).join('')||'<p>NO MESSAGES SINCE POWER UP</p>';if($('al').dataset.h!==h){$('al').dataset.h=h;$('al').innerHTML=h}}
+  if(page==='io')IO()[ioP].forEach((r,i)=>$('io').children[i].classList.toggle('g',!!r[2]));
+}
+
+/* ---- around the machine ---- */
+const LOT=[['key','Baler key'],['disc','Main disconnect'],['lock','Padlock'],['tag','Tag']],GRD=[['door','Hopper door (LS6)'],['guard','Offside tier guard (LS8)'],['tier','Tier position (LS5)'],['estT','Tier E-stop'],['estO','Offside E-stop']];
+$('walk').innerHTML=`<h2>Around the machine</h2><h3>Lockout and tagout</h3><div class="lot">${LOT.map(r=>`<button id="c-w-${r[0]}" data-w="${r[0]}">${r[1]}<span></span></button>`).join('')}</div>
+<h3>Doors, guards and E-stops</h3><div class="lot">${GRD.map(r=>`<button id="c-w-${r[0]}" data-w="${r[0]}">${r[1]}<span></span></button>`).join('')}</div>
+<h3>Limit switches and infrared eyes</h3><p class="tip" style="margin:0 0 9px">Green is made or closed. Red is blocked or open. Tap one to find it on the machine.</p><div class="sen" id="sen">${SEN.map(r=>`<button data-s="${r[0]}"><b>${r[0]}</b><span>${r[1]}<small>${r[2]}, manual p. ${r[3]}</small></span><em></em></button>`).join('')}</div><p class="tip">Not shown: LS24 to LS27 and LS24A to LS27A, which are on the fluffer doors, the level 4 jam eye at fluffer height, and the optional level 3A eye.</p>
+<h3>Repairs, locked out only</h3><div class="lot" id="c-rep">${REPAIRS.map(r=>`<button data-r="${r[0]}" style="min-height:52px">${r[1]}</button>`).join('')}</div>
+<h3>What is on the belt</h3><label class="fld" for="mat">Material<select id="mat">${Object.entries(MAT).map(m=>`<option value="${m[0]}">${m[1].n}</option>`).join('')}</select></label><label class="fld" for="feed">Loading rate<input type="range" id="feed" min="0" max="10" step="1"></label>`;
+$('mat').onchange=e=>S.mat=e.target.value;$('feed').oninput=e=>S.feed=+e.target.value;
+let pick='',pickT=0;const find=k=>{const n=SEN.find(r=>r[0]===k),v=sensors();pick=k;pickT=performance.now()+4000;say(k+': '+n[1].toLowerCase()+'. '+(v.o[k]?n[4]:n[5])+' now.')};
+$('walk').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.s)return find(b.dataset.s);if(b.dataset.r)return repair(b.dataset.r);const k=b.dataset.w;
+  if(k==='key'){if(S.key==='on')return say('Turn the Baler key switch off at the panel first.');if(S.key==='out'&&S.lock)return say('Take the padlock and tag off first.');S.key=S.key==='out'?'off':'out'}
+  else if(k==='disc'){if(S.lock)return say('It is padlocked. Only the person who put the lock on takes it off.');if(S.disc&&S.key==='on')say('Turn the key switch off before opening the disconnect under load (manual p. 64).');S.disc=S.disc?0:1}
+  else if(k==='lock'){if(S.disc)return say('Turn the main disconnect off before you padlock it.');S.lock=S.lock?0:1}
+  else if(k==='tag'){if(!S.lock&&!S.tag)return say('Lock first, then hang the tag.');S.tag=S.tag?0:1}
+  else if(k==='estT'){S.es.tier=S.es.tier?0:1}else if(k==='estO'){S.es.off=S.es.off?0:1}
+  else{if(!S[k]&&live()&&S.started&&k==='door')say('Door switch LS6 opened: the baler drops out.');S[k]=S[k]?0:1;S.opened[k]=1}});
+function drawWalk(){
+  const v=sensors();[...$('sen').children].forEach((b,i)=>{const n=SEN[i],k=n[0];b.className=v.c[k];b.lastChild.textContent=v.o[k]?n[4]:n[5]});
+  const w=(k,t,c)=>{const b=$('c-w-'+k);b.children[0].textContent=t;b.className=c||''};
+  w('key',S.key==='out'?'In your pocket':S.key==='on'?'In, turned on':'In, turned off',S.key==='out'?'safe':'');w('disc',S.disc?'On':'Off',S.disc?'':'safe');w('lock',S.lock?'Locked':'Not fitted',S.lock?'safe':'');w('tag',S.tag?'Tagged':'Not fitted',S.tag?'safe':'');
+  w('door',S.door?'Open':'Closed',S.door?'warn':'');w('guard',S.guard?'Open':'Closed',S.guard?'warn':'');w('tier',S.tier?'Out of position':'In position',S.tier?'warn':'');w('estT',S.es.tier?'Pushed in':'Out',S.es.tier?'warn':'');w('estO',S.es.off?'Pushed in':'Out',S.es.off?'warn':'');
+  if(document.activeElement!==$('feed'))$('feed').value=S.feed;$('mat').value=S.mat}
+
+/* ---- lessons ---- */
+const cold=o=>fresh({key:'off',auto:1,box:20,trav:12,pads:[[8,0,170],[7,2,150]],temp:74,tp:300,psi:0,...o}),hand0=o=>running({auto:0,conv:0,...o});
+const B=(t,hi,ok)=>({t,hi,ok});
+const LES=[
+{id:'start',n:'Start the baler',d:'Key, Hand, Reset, Start, motors, conveyor',s:()=>cold(),st:[
+ B('Turn the <b>Baler</b> key switch on.','key',()=>S.key==='on'),B('The baler only starts in Hand. Turn <b>Mode</b> to Hand.','auto',()=>!S.auto),B('Press <b>Reset</b> to clear old faults.','reset',()=>S.reset>0),
+ B('Press <b>Start</b>.','start',()=>S.warn||S.started),B('Horn and amber light warn everyone for 15 seconds. Wait.','start',()=>S.started),B('Turn on <b>Motor #1</b>.','m1',()=>S.m1),B('Turn on <b>Motor #2</b>.','m2',()=>S.m2),
+ B('Turn <b>Conveyor</b> to Start.','conv',()=>S.cr)],end:'The baler is up and taking material.'},
+{id:'hand',n:'Make and tie a bale by hand',d:'Manual pages 65 and 87, switch by switch',s:()=>hand0({box:36,feed:4,trav:40,pads:[[8,0,170],[8.2,1,172],[7.7,2,168],[8,3,170],[8.3,4,174]]}),st:[
+ B('Hold <b>Adv</b> until the plunger reaches LS1 and stops.','plunger',()=>S.x>=LS1-.1),B('Hold <b>Retract</b> until it is back at LS2.','plunger',()=>S.x<=.4),
+ B('Start the <b>Conveyor</b> for more material.','conv',()=>S.conv||S.trav>=S.plc.tie),B('Let the hopper fill, then keep stroking until bale length reaches 50.','plunger',()=>S.trav>=S.plc.tie),
+ B('Hold <b>Adv</b> and <b>Tie cycle</b> together to reach LS4. One finger? Tick “Tap to hold”.','tie',()=>S.T>=3),B('Tier is pressurised. Hold <b>Needles In</b> to LS21.','needles',()=>S.T>=5),B('Hold <b>Needles Out</b>. They drag the offside wires back to LS22.','needles',()=>S.T>=6),
+ B('Hold <b>Twisters Fwd</b> to cut and knot the wires.','twist',()=>S.T>=7),B('Hold <b>Twisters Rev</b> to let go of the knots.','twist',()=>S.bales>6),B('Tied. Hold <b>Retract</b> and start the next bale.','plunger',()=>S.x<=.4)],end:'You tied a bale by hand.'},
+{id:'auto',n:'Run in automatic',d:'Hand over to the PLC and watch it tie',s:()=>hand0({box:10,trav:32,pads:[[8,0,170],[8.2,1,172],[7.7,2,168],[8,3,170]]}),st:[
+ B('Check the settings first. Open <b>Machine setup</b> on the touchscreen.','n-setup',()=>S.seen.setup),B('Turn <b>Conveyor</b> to Start.','conv',()=>S.conv),B('Turn <b>Mode</b> to Auto. The green light means ready.','auto',()=>autoOn()),
+ B('The plunger strokes when the level 1 eyes stay blocked for the cycle time. Watch for the tie at 50 in.',null,()=>S.T),B('Blue light: tie cycle. Needles, twist, cut, reverse.',null,()=>S.bales>6),B('You can end a bale early. After a stroke or two, tap <b>Tie cycle</b>.','tie',()=>S.bales>7)],end:'Two bales out, one of them short on purpose.'},
+{id:'len',n:'Change the tie length',d:'Password, edit, save, send',s:()=>running(),st:[
+ B('On the touchscreen press <b>Enter password</b> and type 100.','n-pass',()=>S.sup),B('Open <b>Machine setup</b>.','n-setup',()=>page==='setup'),B('Select <b>Tie length</b> in the list.','p-tie',()=>PAR[selP][0]==='tie'),B('Press <b>Edit item</b> and enter 60.','b-edit',()=>S.scr[S.setup].tie===60),
+ B('The asterisk means unsaved. Press <b>Save changes</b>.','b-save',()=>S.sav[S.setup].tie===60),B('The PLC still has 50. Press <b>Send setup to PLC</b>.','b-send',()=>S.plc.tie===60)],end:'Screen and PLC now agree on 60 inches.'},
+{id:'loto',n:'Lock out and tag out',d:'Before any hand goes near the machine',s:()=>running(),st:[
+ B('Press <b>Stop</b>.','stop',()=>!S.started),B('Turn the <b>Baler</b> key switch off.','key',()=>S.key!=='on'),B('Remove the <b>key</b> and keep it on you.','w-key',()=>S.key==='out'),B('Turn the <b>main disconnect</b> off.','w-disc',()=>!S.disc),B('Fit your own <b>padlock</b>.','w-lock',()=>S.lock),B('Hang your <b>tag</b>.','w-tag',()=>S.tag),
+ B('Prove it is dead: try <b>Start</b>.','start',()=>S.tried.dead),B('Safe to work. When finished, you remove your own <b>tag</b> and <b>padlock</b>.','w-lock',()=>!S.lock&&!S.tag),B('Turn the <b>main disconnect</b> on.','w-disc',()=>S.disc),B('Put the <b>key</b> back.','w-key',()=>S.key!=='out')],end:'Isolated, proved dead and handed back.'},
+{id:'safe',n:'Weekly safety check',d:'Try to start with each switch open',s:()=>cold({key:'on',auto:0,reset:1}),st:[
+ B('Open the <b>hopper door</b>.','w-door',()=>S.door),B('Press <b>Start</b>. It must refuse.','start',()=>S.tried.door),B('Close the <b>hopper door</b>.','w-door',()=>!S.door),B('Swing the <b>tier</b> off LS5.','w-tier',()=>S.tier),B('Press <b>Start</b> again.','start',()=>S.tried.tier),B('Put the <b>tier</b> back.','w-tier',()=>!S.tier),B('Open the <b>offside tier guard</b>.','w-guard',()=>S.guard),B('Press <b>Start</b> again.','start',()=>S.tried.guard),B('Close the <b>guard</b>.','w-guard',()=>!S.guard)],end:'All three switches block a start, as they should.'}];
+$('lessons').innerHTML=`<h2>Lessons</h2><p class="tip" style="margin:6px 0 14px">Each one resets the machine and lights up the next control.</p><ol>${LES.map(l=>`<li><button class="les" data-l="${l.id}">${l.n}<span>${l.d}</span><em></em></button></li>`).join('')}</ol>
+<h3>Fault drills</h3><p class="tip" style="margin:0 0 10px">The baler is running in Auto when something goes wrong. Read the messages and PLC inputs, find the cause, fix it and get back to Auto.</p><button class="big" id="myst">Give me a mystery fault</button>
+<details><summary>Pick a fault yourself</summary><ul>${Object.entries(FAULTS).map(f=>`<li><button class="les" data-f="${f[0]}">${f[1].n}<span>Manual ${f[1].pg}</span><em></em></button></li>`).join('')}</ul></details><div id="why" aria-live="polite"></div>
+<details><summary>What is real and what is estimated</summary><div class="note"><p>From the operating manual for serial number 9204: what every switch does, the 15 second start warning, limit switch names, the tie sequence, anti-stall (five tries, three rounds), grade settings, PLC addresses, the 95 in stroke, the 2,000 psi tension setting, 1,500 psi tier pressure and 3,000 psi relief.</p><p>Estimated, because the manual gives no figures: plunger and needle speeds, how material falls and compresses, bale weight, oil temperature and the keypad ranges.</p><p>The panel layout, stack light order and 50 in tie length come from photos of the actual panel.</p><p>The panel keeps its fluffer switches and readouts, but they do nothing, because this baler has no fluffers. The level 4 jam eye and jam level settings that protect fluffers are left out. PLC addresses are from that manual’s drawings, so check them against your own.</p><p>The cycle eye starts at 0 because the drawings show eyes 1A, 1B and 2A, with no 2B and level 3 only as an option.</p><p>Limit switch and infrared names are the ones on the electrical schematic. The manual pictures where LS3, LS5, LS21, LS21A, LS22, LS22A and LS23 sit. It only names the others, so their spots here are placed by what they do, and eye A is drawn at the front.</p><p>This is an unofficial learning tool, not made or approved by American Baler. It does not replace hands-on training, the real manual or your site’s lockout procedure.</p></div></details>`;
+$('lessons').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.l)startL(LES.find(l=>l.id===b.dataset.l));
+  if(b.dataset.f)drill(b.dataset.f,0);if(b.id==='myst'){const k=Object.keys(FAULTS).filter(f=>f!=='jam'&&f!==(S.drill||{}).f);drill(k[Math.random()*k.length|0],1)}});
+function startL(l){S=l.s();les=l;li=0;page='status';built='';selP=l.id==='len'?0:selP;$('why').textContent='';stepUI();scrollTo({top:0,behavior:'auto'})}
+function drill(f,hid){les=null;S=running({box:30});S.drill={f,hid,at:S.t+(hid?6:2),on:0,ok:0};$('why').textContent='';stepUI();setTab('console')}
+function stepUI(){document.querySelectorAll('.hot').forEach(e=>e.classList.remove('hot'));document.querySelectorAll('.les').forEach(e=>{e.classList.toggle('cur',!!les&&e.dataset.l===les.id);const m=e.querySelector('em');if(e.dataset.l)m.textContent=doneL[e.dataset.l]?'Done':''});
+  const s=les&&les.st[li];$('show').hidden=!(s&&s.hi);if(s&&s.hi)reveal(s.hi)}
+const elFor=h=>$('c-'+h)||$(h),tabFor=h=>/^(n-|p-|b-)/.test(h)?'screen':/^w-/.test(h)?'walk':'console';
+function reveal(h,scroll=1){const t=tabFor(h);setTab(t);if(t==='screen'){if(h==='n-pass'||h==='n-setup'){if(page!=='status')go('status')}else if(page!=='setup')go('setup');drawScreen()}
+  const e=elFor(h);if(!e)return;e.classList.add('hot');if(scroll)requestAnimationFrame(()=>{if(h==='p-tie')$('pl').scrollTop=e.offsetTop-$('pl').offsetTop-120;(h==='p-tie'?$('pl'):e).scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect(),st=$('stage').getBoundingClientRect().bottom;if(r.top<st+8)scrollBy(0,r.top-st-14)})}
+function stepL(){
+  if(les){const s=les.st[li];if(s&&s.ok()){li++;if(li>=les.st.length){doneL[les.id]=1;mem('done',doneL);const n=les;les=null;stepUI();say(n.end+' Lesson done.');S.noteT=9}else{S.noteT=Math.min(S.noteT,2.5);stepUI()}}else if(s&&s.hi&&tabFor(s.hi)==='screen'){const e=elFor(s.hi);if(e&&!e.classList.contains('hot'))e.classList.add('hot')}}
+  const d=S.drill;if(d&&!d.on&&S.t>=d.at){d.on=1;inject(d.f);if(d.f==='jam'||d.f==='hard'){S.box=43}if(/ls4|ls23|slots/.test(d.f)){S.trav=Math.max(S.trav,S.plc.tie-6)}}
+  if(d&&d.on&&!d.ok){const F=FAULTS[d.f];if(!S.fault&&!faultLeft(d.f)&&autoOn()&&S.t-d.at>3){d.ok=1;S.noteT=0;say('Fixed in '+Math.round((S.t-d.at)/6)/10+' min'+(S.wrong?', with '+S.wrong+' wrong repair'+(S.wrong>1?'s':''):'')+(S.unsafe?'. You reached in without lockout '+S.unsafe+' time'+(S.unsafe>1?'s':'')+'.':'.'));S.noteT=12;$('why').innerHTML='<b>'+F.n+'.</b> '+F.why+' Manual '+F.pg+'.'}
+    else if(!d.hid&&!$('why').textContent)$('why').innerHTML='<b>'+F.n+'.</b> '+F.why+' Manual '+F.pg+'.'}
+}
+const mark=t=>['screen','console','walk','lessons'].forEach(s=>$('t-'+s).setAttribute('aria-selected',s===t)),under=()=>$('stage').getBoundingClientRect().bottom;
+function setTab(t){tab=t;const q=t==='screen'||t==='console'?'panel':t;for(const s of ['panel','walk','lessons'])$(s).classList.toggle('show',s===q);mark(t)}
+document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;const t=b.dataset.tab;setTab(t);const h=document.querySelector('header').offsetHeight;if(t==='screen'||t==='console')scrollBy(0,(t==='screen'?$('screen'):$('sws')).getBoundingClientRect().top-under()-12);else if(scrollY>h)scrollTo(0,h);mark(t)});
+addEventListener('scroll',()=>{if(tab==='screen'||tab==='console'){tab=$('sws').getBoundingClientRect().top<under()+170?'console':'screen';mark(tab)}},{passive:true});
+$('gb').onclick=()=>{if(les){les=null;stepUI();return}setTab('lessons');$('lessons').scrollIntoView({block:'nearest'});const r=$('lessons').getBoundingClientRect(),b=$('stage').getBoundingClientRect().bottom;scrollBy(0,r.top-b-14)};
+$('show').onclick=()=>{const s=les&&les.st[li];if(s&&s.hi)reveal(s.hi)};
+function story(){ // plain words for what the machine is doing
+  if(!S.disc)return locked()?'Locked and tagged out. Safe to work on.':'Main disconnect is off.';if(S.key!=='on')return'Key switch is off. No control power.';
+  if(S.fault)return'<b>Fault:</b> '+S.fault.toLowerCase().replace(/\b(ls\d+\w?)\b/g,m=>m.toUpperCase())+'. Fix it, then Hand, Reset.';
+  if(S.warn)return'Startup warning, <b>'+Math.ceil(S.warn)+' s</b>. Horn sounds, amber flashes.';if(!S.started)return S.auto?'Stopped. Turn Mode to Hand to start.':'Stopped. Press Start.';
+  if(S.T>2&&!S.auto)return['Tier is pressurised. Hold Needles In, or Tie Reset to cancel.','Expansion time: tension lets the bale relax.','Needles are at LS21. Hold Needles Out.','Hold Twisters Forward: '+S.cnt+' of '+S.plc.tf+'.','Hold Twisters Reverse: '+S.cnt+' of '+S.plc.tr+'.'][S.T-3];
+  if(S.T)return['','Tie cycle: plunger pushes on to LS4.','Tie cycle: oil pressurises the tier.','Needles pass through the plunger to LS21.','Expansion time: tension lets the bale relax.','Needles pull the offside wires back to LS22.','Twisting '+S.cnt+' of '+S.plc.tf+'. The cutter severs the wires.','Reversing '+S.cnt+' of '+S.plc.tr+' to free the knots.'][S.T];
+  if(S.att||S.rounds)return'Anti-stall: try '+(S.att||1)+' of 5, round '+(S.rounds+1)+' of 3.';if(!hyd())return'Baler started. Main motors are off.';
+  if(S.stall)return'Plunger stalled against the relief valve.';
+  if(S.dir>0)return S.psi>1200&&!S.grip?'Tension dumped. The bale slides out.':S.psi>600?'Compressing. Pressure climbs to the '+S.plc.dump.toLocaleString()+' psi dump.':'Plunger advancing on the high volume pumps.';
+  if(S.dir<0)return'Plunger retracting to LS2.';if(S.n>.01)return'Needles still in the plunger. In Hand: Adv + Tie cycle, Needles Out, Tie Reset.';if(!S.auto)return'In Hand. Plunger '+(LS()[2]?'back at LS2.':LS()[1]?'forward at LS1.':'stopped mid-stroke.');
+  if(S.conv&&S.block&&S.block!=='high level')return'Conveyor held: '+S.block+'.';return cycleEye()?'Eye blocked '+Math.min(S.eyeT,S.plc.ctime).toFixed(0)+' of '+S.plc.ctime+' s, then a stroke.':S.conv?'In Auto, waiting for material to block the eye.':'In Auto, but the conveyor is stopped.'}
+let gWas='';
+function drawGuide(){
+  const n=S.noteT>0,s=les&&les.st[li],d=S.drill;let h=n?S.note.replace(/</g,'&lt;'):s?'<b>'+(li+1)+'/'+les.st.length+'</b> '+s.t:story();
+  if(!n&&d&&d.on&&!d.ok&&!S.fault)h=story();if(h!==gWas){gWas=h;$('gt').innerHTML=h}
+  $('guide').className=n?'note':!les&&S.fault?'bad':'';$('gb').textContent=les?'Quit':'Lessons'}
+
+/* ---- the machine ---- */
+const cv=$('cv'),cx=cv.getContext('2d');let W=0,H=0,DP=1;
+const size=()=>{DP=Math.min(2,devicePixelRatio||1);W=cv.clientWidth;H=cv.clientHeight;cv.width=W*DP;cv.height=H*DP;document.documentElement.style.setProperty('--top',$('stage').offsetHeight+'px')};
+let labels=mem('labels')!==0,hits=[];$('lab').setAttribute('aria-pressed',labels);$('lab').onclick=()=>{labels=!labels;mem('labels',labels?1:0);pickT=0;$('lab').setAttribute('aria-pressed',labels)};
+cv.addEventListener('click',e=>{const b=cv.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top;let m=null,d=22;for(const [k,a,t,w,h] of hits){const q=Math.hypot(Math.max(a-x,0,x-a-w),Math.max(t-y,0,y-t-h));if(q<d){d=q;m=k}}if(m)find(m)});
+const ro=new ResizeObserver(size);ro.observe($('stage'));
+const dark=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme:dark)').matches};
+const PAL={mixed:['#c99c64','#b88a52','#dcc49a','#a87a46','#e9e2d0'],occ:['#c99c64','#b98b53','#d6ad75','#a97b47','#c2935a'],news:['#cfcbc1','#bcb8ad','#dfdbd1','#a9a59a','#c5c1b6']};
+const chips=[];{let r=7;const q=()=>(r=(r*16807)%2147483647)/2147483647;for(let i=0;i<420;i++)chips.push([q(),q()*150,q()*3.14,4+q()*8,3+q()*4,q()*5|0])}
+const bl='#3152a0',bd='#223d80',lt='#7391d6',dk='#14244c',st='#b9bec3',WY=[27.5,35.6,43.7,51.8,59.9];
+function draw(){
+  const D=dark(),c=cx;c.setTransform(DP,0,0,DP,0,0);
+  const s=Math.min(W/446,(H-12)/172),F=H-Math.max(10,8*s),ox=W/2-213*s,X=x=>ox+x*s,Y=y=>F-y*s,xl=-ox/s,xr=(W-ox)/s;
+  const R=(x,y,w,h,f)=>{c.fillStyle=f;c.fillRect(X(x),Y(y+h),w*s,h*s)},P=(a,f)=>{c.fillStyle=f;c.beginPath();a.forEach((p,i)=>c[i?'lineTo':'moveTo'](X(p[0]),Y(p[1])));c.closePath();c.fill()},L=(a,f,w)=>{c.strokeStyle=f;c.lineWidth=Math.max(.6,w*s);c.beginPath();a.forEach((p,i)=>c[i?'lineTo':'moveTo'](X(p[0]),Y(p[1])));c.stroke()},O=(x,y,r,f)=>{c.fillStyle=f;c.beginPath();c.arc(X(x),Y(y),Math.max(.1,r*s),0,7);c.fill()};
+  const T=(t,x,y,f,z=13,al='left',wt=600)=>{c.font=wt+' '+z+'px Barlow,system-ui,sans-serif';c.fillStyle=f;c.textAlign=al;c.fillText(t,x,y)};
+  const sen=sensors();hits=[];
+  // a label: al is which side of the label sits at px; the line runs from the sensor at (sx,sy)
+  const tag=(k,px,py,al,sx,sy)=>{c.font="600 13px 'Barlow Condensed','Arial Narrow',sans-serif";const w=Math.ceil(c.measureText(k).width)+7,h=15,x=Math.round(al==='l'?px:al==='r'?px-w:px-w/2),y=Math.round(py-h/2),q=sen.c[k],f=q==='bad'?'#c3261a':q==='on'?'#1b7d34':'#17181a',show=labels||k===pick&&performance.now()<pickT;
+    if(sx!=null){if(show){const ex=Math.max(x,Math.min(x+w,sx)),ey=Math.max(y,Math.min(y+h,sy));for(const [col,lw] of [[D?'#000':'#fff',3.4],[D?'#d9dbdd':'#17181a',1.3]]){c.strokeStyle=col;c.lineWidth=lw;c.beginPath();c.moveTo(sx,sy);c.lineTo(ex,ey);c.stroke()}}c.fillStyle='#17181a';c.beginPath();c.arc(sx,sy,3.6,0,7);c.fill();c.fillStyle=q==='bad'?'#ff4a3a':q==='on'?'#5cf07c':'#ffd21f';c.beginPath();c.arc(sx,sy,2.3,0,7);c.fill()}
+    if(!show){hits.push([k,sx-4,sy-4,8,8]);return w}
+    c.fillStyle='#fff';c.fillRect(x-1,y-1,w+2,h+2);c.fillStyle=f;c.fillRect(x,y,w,h);c.fillStyle='#fff';c.textAlign='center';c.fillText(k,x+w/2,y+11.6);
+    if(k===pick&&performance.now()<pickT){c.strokeStyle='#ffd21f';c.lineWidth=4;c.strokeRect(x-4,y-4,w+8,h+8);c.strokeStyle='#17181a';c.lineWidth=1.2;c.strokeRect(x-6.6,y-6.6,w+13.2,h+13.2)}hits.push([k,x,y,w,h]);return w};
+  const pal=PAL[S.mat],ink=D?'#f1f0ec':'#17181a';
+  // building
+  c.fillStyle=D?'#23272b':'#eceae5';c.fillRect(0,0,W,H);
+  c.fillStyle=D?'#2a2f34':'#e1dfd8';for(let x=Math.floor(xl/60)*60;x<xr;x+=60)c.fillRect(X(x),0,2,F);
+  for(let i=0;i<Math.ceil(xr/58)+4;i++){const bx=250+i*56;for(let j=0;j<2;j++)if(!(j&&i%3===1)){R(bx,j*37,53,35,D?'#3a3a35':'#d8d0be');R(bx,j*37+17,53,1,D?'#2f2f2b':'#c8bea8')}}
+  c.fillStyle=D?'#17191c':'#a8a69f';c.fillRect(0,F,W,H-F);c.fillStyle='#ffd21f';c.fillRect(0,F+3,W,2);
+  // conveyor
+  const cy=x=>156-(118-x)*.3,x0=Math.max(xl-10,-400);
+  for(const p of [-26,-120,-200,-290])if(p>x0)R(p,0,4,cy(p)-6,D?'#4a5056':'#8d9298');
+  P([[x0,cy(x0)-9],[118,147],[118,154],[x0,cy(x0)-2]],bd);P([[x0,cy(x0)-2],[118,154],[118,156],[x0,cy(x0)]],'#1b1c1e');
+  const nb=S.f.bridge?6:S.feed;for(let i=0;i<60;i++){const u=((i*17+S.belt)%(60*17))/(60*17),xx=118-(60*17)*(1-u);if(xx<x0||xx>114||(i*7)%10>=nb)continue;const q=chips[i];c.save();c.translate(X(xx),Y(cy(xx)+3.5));c.rotate(-.29+q[2]*.3);c.fillStyle=pal[q[5]];c.fillRect(-q[3]*s*.8,-q[4]*s*.8,q[3]*1.7*s,q[4]*1.5*s);c.restore()}
+  O(118,151,5,'#3a3d41');
+  // power unit
+  R(-2,69,72,28,bl);R(-2,95,72,2,lt);R(-2,69,72,4,bd);R(58,74,5,15,'#0a1c2c');R(59,74,3,15*Math.min(1,S.oilv/100),S.oilv<50?'#d92a1c':'#e0a53a');
+  for(const [i,m] of [S.m1on,S.m2on].entries()){const a=4+i*30;R(a,99,23,13,m?'#4d74c6':'#7a858f');for(let k=0;k<5;k++)R(a+4+k*4,99,1,13,m?bd:'#5b646c');R(a-3,98,3,15,'#53595f');R(a+23,102,5,7,'#53595f');if(m){O(a-1.5,99+((S.t*30)%13),1.2,'#fff')}}
+  R(74,70,30,28,'#35393d');O(89,84,12,'#0e0f10');c.save();c.translate(X(89),Y(84));if(S.fanOn)c.rotate(S.t*14);c.fillStyle='#9aa0a6';for(let k=0;k<4;k++){c.rotate(Math.PI/2);c.fillRect(0,-1.6*s,10.5*s,3.2*s)}c.restore();
+  // rear frame, hollow plunger and cylinder
+  const f=115+S.x;R(-18,21,133,48,dk);R(-18,64,133,5,bl);R(-18,68,133,1,lt);
+  R(115,21,86,44,'#12224a');
+  R(f-100,22,100,41,'#243f7c');R(f-100,60,100,3,bl);R(f-100,62.4,100,.8,lt);R(f-100,22,100,3,bd);
+  R(-14,36,120,14,'#8f969d');R(-14,45,120,4,'#cdd2d6');R(-16,34,6,18,'#666c72');R(102,34,6,18,'#666c72');
+  if(f-14>108){R(108,39,f-122,8,'#c3c8cc');R(108,44,f-122,2,'#fff')}
+  R(f-14,22,14,41,bl);R(f-2,22,2,41,'#dfe3e6');
+  WY.forEach(y=>{R(f-13,y-1.6,9,3.2,'#081a2a')});
+  R(113,65,77,34,'#1b3064');R(113,99,77,62,'#172a58');
+  // loose material
+  const pile=(xa,xb,ya,yb,sk,dn)=>{if(xb-xa<.6||yb-ya<.5)return;c.save();c.beginPath();c.moveTo(X(xa),Y(ya));c.lineTo(X(xa),Y(yb-sk));const n=9;for(let i=1;i<n;i++)c.lineTo(X(xa+(xb-xa)*i/n),Y(yb-sk+2*sk*i/n+Math.sin(i*2.3+xa*.01)*Math.min(3,(yb-ya)*.12)));c.lineTo(X(xb),Y(yb+sk));c.lineTo(X(xb),Y(ya));c.closePath();c.clip();c.fillStyle=pal[1];c.fillRect(X(xa),Y(yb+sk+4),(xb-xa)*s,(yb-ya+sk*2+4)*s);const q=(xb-xa)/73;for(const k of chips){const y=ya+k[1]*(yb-ya>43?1:.32);if(y>yb+sk+4)continue;c.save();c.translate(X(xa+k[0]*(xb-xa)),Y(y));c.scale(Math.max(.18,Math.min(1,q)),1);c.rotate(k[2]);c.fillStyle=pal[k[5]];c.fillRect(-k[3]*s*.9,-k[4]*s*.6,k[3]*1.8*s,k[4]*1.2*s);c.restore()}c.restore()};
+  const sk=Math.min(skew(),lvl()*.25);
+  if(S.f.bridge)pile(115,188,84,84+18,3);
+  if(S.box>.5&&S.x<72)pile(Math.max(115,f),188,22,22+Math.min(43,S.box/Math.max(.12,fr())),S.top>.5?0:sk*.6);
+  if(S.pend>.5){const g=115+S.col0-f,y=Math.min(43,S.pend*OPEN/Math.max(8,g)*.95);pile(f,115+S.col0,22,22+Math.max(y,S.pend/43*20),0)}
+  if(S.top>.5&&!S.f.bridge)pile(115,188,65,65+S.top,Math.min(sk,S.top*.5));
+  if(S.cr)for(let i=0;i<9;i++){const y0=152,y1=22+lvl(),u=((S.t*1.5+i/9)%1),q=chips[i+60];if(y1<y0-6){c.save();c.translate(X(122+q[0]*44+u*8),Y(y0-(y0-y1)*u*u));c.rotate(q[2]+S.t*4);c.fillStyle=pal[q[5]];c.fillRect(-4*s,-2.5*s,8*s,5*s);c.restore()}}
+  // bale column
+  let bx=115+S.col0;const pads=(list,wire)=>{const a=bx;for(const p of list){R(bx,22,p[0],43,pal[p[1]%5]);R(bx,22,Math.min(1,p[0]),43,'#0000002e');R(bx+1,22+((p[1]*13)%30),p[0]-1,2,'#ffffff40');R(bx+1,22+((p[1]*7+9)%36),p[0]-1,1.4,'#0000001f');bx+=p[0]}
+    R(a,22,bx-a,3,'#00000022');if(wire){WY.forEach(y=>L([[a+.6,y],[bx-.6,y]],'#26221d',.9));L([[a+.8,24],[a+.8,63]],'#26221d',.8);R(bx-.5,22,1.4,43,D?'#0c0d0e':'#5b4a34')}else WY.forEach(y=>L([[a,y],[bx,y]],'#26221d',.7))};
+  R(300,14,Math.max(20,xr-300),7,'#6b7076');for(let q=322;q<xr;q+=11)O(q,18.5,3,'#9aa0a6');for(let q=340;q<xr;q+=70)R(q,0,4,14,'#53595f');
+  pads(S.pads.slice().reverse(),0);for(let i=0;i<12&&bx<xr+5;i++)pads(S.done[i%S.done.length].pads,1);
+  // chamber
+  const sq=S.tp>1000?0:2;R(200,8,118,13,bd);R(200,19,118,2,bl);R(204,65+sq,114,4,bl);R(204,68+sq,114,1,lt);for(let i=0;i<6;i++){R(214,21.6+i*8.1,104,2.6,bl);R(214,23.6+i*8.1,104,.6,lt)}
+  R(-18,8,220,13,bd);R(-18,19,220,2,bl);for(const q of [-14,90,196,300])R(q,0,14,8,'#3a3d41');
+  // hopper
+  c.save();c.globalAlpha=.9;R(111,65,4,34,bl);P([[188,65],[206,69],[193,99],[188,99]],bl);R(111,99,4,42,bl);R(188,99,4,62,bl);R(111,97,81,3,lt);P([[118,160],[192,160],[192,164],[112,164]],bl);R(112,163.2,80,.8,lt);c.restore();
+  c.strokeStyle=S.door?'#d92a1c':'#ffffffb0';c.lineWidth=2;c.strokeRect(X(138),Y(92),26*s,20*s);if(S.door){P([[164,72],[182,66],[182,88],[164,92]],'#d92a1c')}
+  // tier, tension yoke, length wheel, stack light
+  const td=S.tier?-16:0;c.save();c.globalAlpha=S.T?.5:.88;R(188+td,12,24,60,S.tier?'#a91c10':bd);R(188+td,70,24,2,lt);c.restore();WY.forEach(y=>{R(196+td,y-1.7,9,3.4,'#081a2a');if(S.n>.03)O(200,y,1.7,'#ffd21f')});R(206+td,30,2,30,S.T>5&&S.cut>.1?'#ffd21f':'#8f969d');
+  P([[284,4],[290,4],[290,92],[284,92]],bl);P([[300,4],[306,4],[306,92],[300,92]],bl);R(281,88,28,6,bl);R(281,93,28,1,lt);R(290,73+sq,10,15-sq,'#cdd2d6');R(288,78,14,12,'#8f969d');
+  c.save();c.translate(X(328),Y(71));c.rotate(-S.wheel/6);c.fillStyle='#6b7076';for(let k=0;k<8;k++){c.rotate(Math.PI/4);c.fillRect(-1.2*s,-7*s,2.4*s,14*s)}c.restore();O(328,71,5,'#ffd21f');O(328,71,1.6,'#111');R(312,76,18,3,bd);
+  R(262,69,2.4,12,'#3a3d41');R(257.6,76.4,10.8,33.4,'#3a3d41');lamps().forEach((v,i)=>{const cc=['#ffffff','#2fd44b','#ff9a2e','#4f86ff'][i],y=105-i*8;if(v){const g=c.createRadialGradient(X(263),Y(y),1,X(263),Y(y),15*s);g.addColorStop(0,cc+'aa');g.addColorStop(1,cc+'00');c.fillStyle=g;c.fillRect(X(246),Y(y+17),34*s,34*s)}R(259,y-3.7,8,7.4,v?cc:['#8b8f93','#1d5a2a','#7a4322','#1b2659'][i])});
+  if(S.jb>0)P([[186,64],[193,64],[193-S.jb*6,64-S.jb*22],[186-S.jb*8,64-S.jb*20]],'#ffd21f');
+  // trip plate on the plunger, then a label for every switch and eye seen from this side
+  R(f-103,19,7,3.6,'#ffd21f');
+  tag('LS2',X(15),Y(8.5),'c',X(15),Y(18.5));tag('LS1',X(108.5)-3,Y(8.5),'r',X(107),Y(18.5));tag('LS4',X(108.5)+3,Y(8.5),'l',X(110),Y(18.5));
+  tag('LS6',X(151),Y(113),'c',X(162),Y(83));tag('IR 1B',X(93),Y(111),'c',X(115),Y(69));tag('IR 2A',X(200),Y(121),'l',X(188),Y(86));tag('IR 1A',X(200),Y(121)+18,'l',X(188),Y(69));tag('LS36',X(212),Y(81),'l',X(190),Y(64));tag('LS3',X(337),Y(84),'l',X(328),Y(79));
+  // readouts, and the tier seen from the bale end
+  const rx=X(276),rw=W-10-rx,wide=rw>400,ry=8;
+  if(!wide){ // one row across the top on a phone; stacked beside the hopper when the hopper reaches that row
+    const row=Y(164)>=40,q=S.trav/S.plc.tie,g=D?'#40464c':'#cbc8bf',a=row?10:X(226),w1=row?(W-40)*.42:X(309)-a,b=row?a+w1+14:a,w2=row?(W-40)*.34:w1,v=row?0:38,bar=(x,y,w,n,f)=>{c.fillStyle=g;c.fillRect(x,y,w,6);c.fillStyle=f;c.fillRect(x,y,w*Math.min(1,n),6)};
+    T(Math.round(S.trav)+' in',a,24,ink,21,'left',700);T('of '+S.plc.tie+' in',a+w1,24,ink,14,'right',500);bar(a,29,w1,q,q<.75?'#1f9d3a':q<.9?'#e0a100':'#d92a1c');
+    T((Math.round(S.psi/10)*10).toLocaleString()+' psi',b,24+v,ink,21,'left',700);bar(b,29+v,w2,S.psi/3500,'#3152a0');c.fillStyle='#d92a1c';c.fillRect(b+w2*3000/3500,28+v,w2*500/3500,8);c.fillStyle='#ffb000';c.fillRect(b+w2*S.plc.dump/3500-1.5,25+v,3,13);
+    if(row){T(Math.round(S.temp)+' °F',W-10,24,S.temp>140?'#d92a1c':ink,16,'right',600);T('oil',W-10,38,ink,13,'right',500)}else T('Oil '+Math.round(S.temp)+' °F',a,92,S.temp>140?'#d92a1c':ink,14,'left',600);
+    const y0=row?44:8,hA=Y(112)-y0;if(row&&hA>=88)inset(X(241),y0,W-8-X(241),hA);else inset(X(313),y0,W-8-X(313),Y(93)-y0)}
+  else{const gh=Y(108)-8,w=Math.min(230,rw*.42),r=Math.min(gh*.62,w*.26,62),gx=rx+r+8,gy=ry+r+4,a=v=>Math.PI*(.8+1.4*Math.min(1,v/3500));
+    c.lineWidth=Math.max(5,r*.17);c.strokeStyle=D?'#40464c':'#cbc8bf';c.beginPath();c.arc(gx,gy,r-4,a(0),a(3500));c.stroke();c.strokeStyle='#d92a1c';c.beginPath();c.arc(gx,gy,r-4,a(3000),a(3500));c.stroke();c.strokeStyle='#3152a0';c.beginPath();c.arc(gx,gy,r-4,a(0),a(Math.max(20,S.psi)));c.stroke();
+    c.strokeStyle='#ffb000';c.lineWidth=3;c.beginPath();const d=a(S.plc.dump);c.moveTo(gx+Math.cos(d)*(r-12),gy+Math.sin(d)*(r-12));c.lineTo(gx+Math.cos(d)*(r+3),gy+Math.sin(d)*(r+3));c.stroke();
+    T((Math.round(S.psi/10)*10).toLocaleString(),gx,gy+4,ink,Math.max(15,r*.4),'center',700);T('psi',gx,gy+r*.5+4,ink,13,'center',500);
+    const lx=gx+r+14,z=Math.max(24,Math.min(46,r*.85)),q=S.trav/S.plc.tie;T(Math.round(S.trav)+' in',lx,ry+z*.85,ink,z,'left',700);T('of '+S.plc.tie+' in tie length',lx,ry+z*.85+18,ink,13,'left',500);
+    const bw=150,by=ry+z*.85+26;c.fillStyle=D?'#40464c':'#cbc8bf';c.fillRect(lx,by,bw,7);c.fillStyle=q<.75?'#1f9d3a':q<.9?'#e0a100':'#d92a1c';c.fillRect(lx,by,bw*Math.min(1,q),7);
+    if(gh>78)T(S.bales+' bales, oil '+Math.round(S.temp)+' °F',lx,by+24,ink,13,'left',500);
+    const ix=Math.max(rx+w+64,X(313));inset(ix,ry,Math.min(340,W-10-ix),Y(94)-ry)}
+  // labels when there is room
+  if(s>1.25&&W>900){const Q=(t,x,y)=>T(t,X(x),Y(y),'#fff',13,'center');Q('Power unit',30,80);T('Hopper',X(198),Y(150),ink);T('Cylinder',X(20),Y(39)+0,'#17181a');T('Tension',X(308),Y(97),ink,13,'center');if(S.x<4)Q('Plunger',72,54)}
+  function inset(x,y,w,h){ // tier seen from the bale end: needles cross from tier side to offside
+    c.fillStyle=D?'#131517':'#fff';c.fillRect(x,y,w,h);c.strokeStyle=D?'#50565c':'#17181a';c.lineWidth=1;c.strokeRect(x+.5,y+.5,w-1,h-1);
+    const m=Math.min(56,w*.24),a=x+m,b=x+w-Math.min(34,w*.15),t=y+(labels?35:20),nh=h-(labels?68:40),g=nh/5;T('Tier side',x+5,y+13,ink,13,'left',500);T('Offside',x+w-5,y+13,ink,13,'right',500);
+    const mid=S.T>5?S.cnt+' of '+(S.T===6?S.plc.tf:S.plc.tr):S.T?Math.round(S.tp2)+' psi':w>230?'Tier':'';T(mid,x+w/2+4,y+13,ink,13,'center',600);
+    c.fillStyle='#3152a0';c.fillRect(a,t,b-a,nh);
+    const ob=b+7;c.fillStyle=S.tier?'#c3261a':'#8f969d';c.fillRect(x+4,t,3,nh);c.fillStyle=S.guard?'#c3261a':'#8f969d';c.fillRect(x+w-7,t,3,nh); // tier frame and offside guard
+    for(let i=0;i<5;i++){const yy=t+g*(i+.5),hh=Math.max(3,g*.42);c.fillStyle='#081a2a';c.fillRect(a,yy-hh/2,b-a,hh);
+      const tip=a-4+(b-a+9)*S.n;c.lineWidth=1.6;
+      if((S.picked&&(S.T===5||S.T===4||S.T===6))){c.strokeStyle=D?'#f0c35a':'#6b5312';c.beginPath();c.moveTo(ob,yy-2);c.lineTo(tip,yy-1);c.moveTo(ob,yy+2);c.lineTo(tip,yy+1);c.stroke()}
+      c.fillStyle=D?'#dfe3e6':'#9aa0a6';c.fillRect(x+9,yy-1.2,Math.max(0,tip-x-9),2.4);c.fillStyle='#ffd21f';c.fillRect(tip-6,yy-2.4,8,4.8);
+      c.fillStyle='#d92a1c';c.beginPath();c.arc(ob,yy,2.4,0,7);c.fill();
+      c.save();c.translate(a-12,yy);c.rotate(S.tw*6.283);c.strokeStyle=S.T>5?'#d92a1c':ink;c.lineWidth=2.2;c.beginPath();c.moveTo(0,0);c.lineTo(0,-Math.min(7,g*.45));c.lineTo(4,-Math.min(7,g*.45));c.stroke();c.restore()}
+    c.fillStyle='#ffb000';c.fillRect(a-4,t,3,nh*S.cut);
+    // carriage rail: the trip plate runs from LS22 past the slowdown switches to LS21
+    const r0=x+10,r1=x+w-10,ry=y+h-(labels?25:9),at=q=>r0+(r1-r0)*q,ly=y+h-(labels?9:27),ty=y+(labels?25:43);c.fillStyle=D?'#50565c':'#b9b6ad';c.fillRect(r0-4,ry-1,r1-r0+8,2);c.fillStyle='#ffb000';c.beginPath();c.moveTo(at(S.n),ry-1);c.lineTo(at(S.n)-5,ry-8);c.lineTo(at(S.n)+5,ry-8);c.fill();
+    const wA=tag('LS22',x+4,ly,'l',at(0),ry);tag('LS22A',x+4+wA+4,ly,'l',at(.14),ry);const wB=tag('LS21',x+w-4,ly,'r',at(1),ry);tag('LS21A',x+w-4-wB-4,ly,'r',at(.86),ry);
+    const w5=tag('LS5',x+4,ty,'l',x+5.5,t+3);tag('LS23',x+4+w5+4,ty,'l',a-12,t+g*.5-1);tag('LS8',x+w-4,ty,'r',x+w-5.5,t+3);
+  }
+}
+
+/* ---- sound ---- */
+let ac,osc,gn;$('snd').onclick=()=>{sound=!sound;$('snd').setAttribute('aria-pressed',sound);if(sound&&!ac)try{ac=new AudioContext();osc=ac.createOscillator();gn=ac.createGain();osc.type='square';osc.frequency.value=415;gn.gain.value=0;osc.connect(gn).connect(ac.destination);osc.start()}catch(e){}ac?.resume?.()};
+function horn(){if(gn)gn.gain.setTargetAtTime(sound&&live()&&(S.warn||S.fault&&S.hornT>0)&&performance.now()%900<600?.05:0,ac.currentTime,.01)}
+document.querySelector('header').addEventListener('click',e=>{if(e.target.closest('#spd')){speed=speed===1?3:speed===3?10:1;mem('speed',speed);sp()}});
+const sp=()=>{$('spd').textContent='Speed '+speed+'×';$('spd').setAttribute('aria-pressed',speed>1)};
+
+/* ---- main loop: fixed 1/60 s scans ---- */
+let last=0,acc=0,uiT=0;
+function frame(n){
+  const d=Math.min(.1,(n-last)/1000||0);last=n;acc+=d*speed;let k=0;while(acc>=1/60&&k++<90){step(1/60);acc-=1/60;stepL();}
+  if(k>=90)acc=0;draw();if(n-uiT>90){uiT=n;drawConsole();drawScreen();drawWalk();drawGuide();horn()}
+  requestAnimationFrame(frame)}
+function start(d){if(d&&d.S&&d.S.v===5){S=d.S;S.hold={};if(d.les){les=LES.find(l=>l.id===d.les)||null;li=d.li||0}}else S=running({box:30});sp();setTab('screen');stepUI();size();requestAnimationFrame(frame)}
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({S,les:les&&les.id,li}));if(hot?.ready)hot.ready(start);else start(hot?.data);
+window.baler={tick(s){for(let i=0;i<s*60;i++){step(1/60);stepL()}},get S(){return S},set S(v){S=v},step,IO,msgs,running,fresh,LES,startL,drill,draw,ui(){drawConsole();drawScreen();drawWalk();drawGuide()},get les(){return les},get li(){return li}};
+
+}
+</script>
+</body></html>
