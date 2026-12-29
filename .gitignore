@@ -1,0 +1,5 @@
+# The baler's manual does not belong here
+*.pdf
+
+# Left over from building
+source/*.zip
